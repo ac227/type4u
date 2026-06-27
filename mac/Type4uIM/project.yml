@@ -1,0 +1,70 @@
+name: Type4uIM
+options:
+  bundleIdPrefix: com.type4u.inputmethod
+  deploymentTarget:
+    macOS: "13.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+  generateSchemes: true
+
+settings:
+  base:
+    PRODUCT_NAME: Type4uIM
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "13.0"
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    ENABLE_HARDENED_RUNTIME: NO
+    CLANG_ENABLE_MODULES: YES
+    SWIFT_OBJC_BRIDGING_HEADER: ""
+
+packages:
+  IMKSwift:
+    url: https://github.com/vChewing/IMKSwift
+    from: "26.03.07"
+
+targets:
+  Type4uIM:
+    type: application
+    platform: macOS
+    sources:
+      - Sources
+    resources:
+      - Resources
+    dependencies:
+      - package: IMKSwift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.type4u.inputmethod.IMK
+        INFOPLIST_FILE: Sources/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/Type4uIM.entitlements
+        LD_RUNPATH_SEARCH_PATHS:
+          - "@executable_path/../Frameworks"
+        GENERATE_INFOPLIST_FILE: NO
+      configs:
+        Debug:
+          # ensure Debug uses its own PRODUCT_NAME; nothing custom needed
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+        Release:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: ""
+    entitlements:
+      path: Sources/Type4uIM.entitlements
+schemes:
+  Type4uIM:
+    build:
+      targets:
+        Type4uIM: all
+      config: Release
+    run:
+      config: Release
+    test:
+      config: Release
+    profile:
+      config: Release
+    analyze:
+      config: Release
+    archive:
+      config: Release

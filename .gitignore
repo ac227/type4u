@@ -1,0 +1,10 @@
+node_modules
+dist
+.DS_Store
+src-tauri/target
+Type4u.app/
+src-tauri/Type4uIM.app/
+src-tauri/gen/
+*.log
+.env
+.env.local

@@ -1,0 +1,15 @@
+{
+  "originHash" : "0ab294aeca4e1aab733109d00457ebcd4a2ac8a9d90d916bce2b07dad582cd36",
+  "pins" : [
+    {
+      "identity" : "imkswift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/vChewing/IMKSwift",
+      "state" : {
+        "revision" : "1f94fd558301a912a8b07b046cadb0586f508f23",
+        "version" : "26.6.2"
+      }
+    }
+  ],
+  "version" : 3
+}
