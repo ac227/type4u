@@ -119,8 +119,11 @@ impl LlmReranker for OpenAiReranker {
         let start = trimmed.find('[');
         let end = trimmed.rfind(']');
         if let (Some(s), Some(e)) = (start, end) {
-            if let Ok(arr) = serde_json::from_str::<Vec<String>>(&trimmed[s..=e]) {
-                return Ok(arr);
+            // Guard s <= e: content like "] junk [" must not slice backwards.
+            if s <= e {
+                if let Ok(arr) = serde_json::from_str::<Vec<String>>(&trimmed[s..=e]) {
+                    return Ok(arr);
+                }
             }
         }
         Ok(Vec::new())

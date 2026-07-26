@@ -5,7 +5,7 @@
   import PhraseManager from "./PhraseManager.svelte";
   import type { Entry } from "./types";
 
-  let activeTab: "memory" | "llm" | "phrases" = "memory";
+  let activeTab = $state<"memory" | "llm" | "phrases">("memory");
 
   async function handleSeed() {
     status.set("正在植入演示词库...");
@@ -57,7 +57,18 @@
       if (file.name.endsWith(".json")) {
         try {
           const parsed = JSON.parse(text);
-          words = Array.isArray(parsed) ? parsed.map(String) : parsed.words ?? [];
+          // 兼容三种格式：字符串数组、{words:[...]}、以及本应用导出的
+          // Entry 对象数组（取其 content 字段）。
+          const list: unknown[] = Array.isArray(parsed) ? parsed : parsed.words ?? [];
+          words = list
+            .map((x) =>
+              typeof x === "string"
+                ? x
+                : x != null && typeof x === "object" && "content" in x
+                  ? String((x as { content: unknown }).content)
+                  : ""
+            )
+            .filter(Boolean);
         } catch {
           status.set("JSON 解析失败");
           return;

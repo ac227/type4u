@@ -3,32 +3,15 @@
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::engine::{
-    Candidate, CandidateSource, CompletionEngine, LlmConfig,
-};
+use crate::candidates::{self, CandidateResponse};
+use crate::engine::{CompletionEngine, Language, LlmConfig};
 use crate::memory::{Entry, HistoryRow, ImportResult, MemoryService, MemoryStats};
-use crate::pinyin;
-use crate::pinyin_engine::PinyinEngine;
 use crate::AppState;
 
-/// Lazy-initialized pinyin engine (built on first use).
-static PINYIN_ENGINE: std::sync::OnceLock<PinyinEngine> = std::sync::OnceLock::new();
-
-fn get_pinyin_engine() -> &'static PinyinEngine {
-    PINYIN_ENGINE.get_or_init(PinyinEngine::new)
-}
-
-const MAX_CANDIDATES: usize = 8;
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct CandidateResponse {
-    pub candidates: Vec<Candidate>,
-    pub query: String,
-    pub elapsed_us: u128,
-}
+/// DB key under which the LLM configuration is persisted.
+pub const LLM_CONFIG_KEY: &str = "llm_config";
 
 fn extract<'a>(
     state: &'a State<'_, AppState>,
@@ -39,148 +22,37 @@ fn extract<'a>(
     (&state.memory, &state.engine)
 }
 
+fn language_str(word: &str) -> &'static str {
+    match CompletionEngine::detect_language(word) {
+        Language::Zh => "zh",
+        Language::En => "en",
+        Language::Code => "code",
+        Language::Mixed => "mixed",
+    }
+}
+
 #[tauri::command]
 pub fn get_candidates(
     app: State<'_, AppState>,
     prefix: String,
-    _context: Option<String>,
+    context: Option<String>,
 ) -> Result<CandidateResponse, String> {
-    let start = std::time::Instant::now();
     let (memory_arc, engine_arc) = extract(&app);
-    let query = engine_arc.lock().extract_query(&prefix);
-    let mut candidates: Vec<Candidate> = Vec::new();
-    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
 
-    if query.is_empty() {
-        return Ok(CandidateResponse {
-            candidates,
-            query: String::new(),
-            elapsed_us: start.elapsed().as_micros(),
-        });
+    let (mut response, llm_ctx) = {
+        let memory = memory_arc.lock();
+        let engine = engine_arc.lock();
+        let response = candidates::generate(&memory, &engine, &prefix);
+        (response, engine.llm_ctx())
+    };
+
+    // LLM re-ranking happens outside the locks — a slow network call must
+    // never stall other candidate requests.
+    if let Some((reranker, timeout_ms)) = llm_ctx {
+        candidates::apply_llm_rerank(&mut response, reranker, context.as_deref(), timeout_ms);
     }
 
-    // 1) Rule-based Trie matches.
-    let trie_hits = engine_arc.lock().trie.prefix_matches(query, MAX_CANDIDATES);
-    let memory = memory_arc.lock();
-    for hit in trie_hits {
-        if seen.insert(hit.clone()) {
-            let freq = memory
-                .find_entry(&hit)
-                .ok()
-                .flatten()
-                .map(|e| e.frequency)
-                .unwrap_or(1);
-            candidates.push(Candidate {
-                text: hit,
-                source: CandidateSource::Rule,
-                score: 0.5 + (freq as f32).ln_1p() * 0.05,
-                frequency: freq,
-                consumed: None,
-            });
-        }
-    }
-
-    // 2) Long-term memory prefix matches.
-    let learned = memory.prefix_entries(query, MAX_CANDIDATES).unwrap_or_default();
-    for entry in learned {
-        if seen.insert(entry.content.clone()) {
-            candidates.push(Candidate {
-                text: entry.content.clone(),
-                source: candidate_source_for(&entry),
-                score: 0.7 + (entry.frequency as f32).ln_1p() * 0.1,
-                frequency: entry.frequency,
-                consumed: None,
-            });
-        }
-    }
-
-    // 3) Fuzzy fallback when we have very few results.
-    if candidates.len() < 3 {
-        let fuzzy = engine_arc
-            .lock()
-            .frequency
-            .fuzzy_matches(query, 2, MAX_CANDIDATES - candidates.len());
-        for (text, dist) in fuzzy {
-            if seen.insert(text.clone()) {
-                let freq = memory
-                    .find_entry(&text)
-                    .ok()
-                    .flatten()
-                    .map(|e| e.frequency)
-                    .unwrap_or(1);
-                let penalty = 1.0 / (1.0 + dist as f32);
-                candidates.push(Candidate {
-                    text,
-                    source: CandidateSource::Rule,
-                    score: 0.3 * penalty,
-                    frequency: freq,
-                    consumed: None,
-                });
-            }
-        }
-    }
-
-    // 4) Pinyin results (single chars + combined phrases).
-    if get_pinyin_engine().is_pinyin(query) {
-        let pinyin_results = get_pinyin_engine().query_limited(query, MAX_CANDIDATES);
-        for (text, consumed) in pinyin_results {
-            if seen.insert(text.clone()) {
-                let chars_count = text.chars().count();
-                candidates.push(Candidate {
-                    text,
-                    source: CandidateSource::Pinyin,
-                    score: if chars_count > 1 { 0.85 } else { 0.75 },
-                    frequency: 1,
-                    consumed: Some(consumed),
-                });
-            }
-        }
-    }
-
-    // 5) Pinyin-aware memory search: score stored entries against pinyin.
-    //    These rank above auto-combined phrases because they are real words.
-    let looks_like_pinyin = query.len() >= 1 && query.chars().all(|c| c.is_ascii_lowercase());
-    if candidates.len() < MAX_CANDIDATES && looks_like_pinyin {
-        let top_entries = memory.top_entries(200).unwrap_or_default();
-        let mut pinyin_matches: Vec<(String, f32, i64)> = Vec::new();
-        for entry in &top_entries {
-            if seen.contains(&entry.content) {
-                continue;
-            }
-            if let Some(score_val) = pinyin::score(query, &entry.content) {
-                pinyin_matches.push((entry.content.clone(), score_val, entry.frequency));
-            }
-        }
-        pinyin_matches.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-        for (text, score_val, freq) in pinyin_matches.into_iter().take(MAX_CANDIDATES - candidates.len()) {
-            if seen.insert(text.clone()) {
-                candidates.push(Candidate {
-                    text,
-                    source: CandidateSource::Pinyin,
-                    score: 0.85 + score_val * 0.15,
-                    frequency: freq,
-                    consumed: None,
-                });
-            }
-        }
-    }
-
-    // Sort and truncate.
-    candidates.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
-    candidates.truncate(MAX_CANDIDATES);
-
-    Ok(CandidateResponse {
-        candidates,
-        query: query.to_string(),
-        elapsed_us: start.elapsed().as_micros(),
-    })
-}
-
-fn candidate_source_for(entry: &Entry) -> CandidateSource {
-    match entry.source.as_str() {
-        "manual" | "imported" => CandidateSource::Manual,
-        _ => CandidateSource::Learned,
-    }
+    Ok(response)
 }
 
 #[tauri::command]
@@ -205,13 +77,7 @@ pub fn record_input(
         .map_err(|e| e.to_string())?;
 
     if let Some(word) = chosen.as_ref().filter(|w| !w.is_empty()) {
-        let lang = CompletionEngine::detect_language(word);
-        let lang_str = match lang {
-            crate::engine::Language::Zh => "zh",
-            crate::engine::Language::En => "en",
-            crate::engine::Language::Code => "code",
-            crate::engine::Language::Mixed => "mixed",
-        };
+        let lang_str = language_str(word);
         memory
             .upsert_entry(word, lang_str, "learned")
             .map_err(|e| e.to_string())?;
@@ -256,15 +122,25 @@ pub fn import_dictionary(
     language: Option<String>,
     source: Option<String>,
 ) -> Result<ImportResult, String> {
-    let (memory_arc, _engine) = extract(&app);
-    let mut memory = memory_arc.lock();
-    memory
-        .bulk_upsert(
-            &words,
-            &language.unwrap_or_else(|| "mixed".into()),
-            &source.unwrap_or_else(|| "imported".into()),
-        )
-        .map_err(|e| e.to_string())
+    let (memory_arc, engine_arc) = extract(&app);
+    let language = language.unwrap_or_else(|| "mixed".into());
+    let source = source.unwrap_or_else(|| "imported".into());
+    let result = {
+        let mut memory = memory_arc.lock();
+        memory
+            .bulk_upsert(&words, &language, &source)
+            .map_err(|e| e.to_string())?
+    };
+    // Keep the in-memory engine in sync so imports are usable immediately,
+    // not only after a restart.
+    let mut engine = engine_arc.lock();
+    for word in &words {
+        let trimmed = word.trim();
+        if !trimmed.is_empty() {
+            engine.insert(trimmed, 1, language.clone());
+        }
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -275,36 +151,63 @@ pub fn export_dictionary(app: State<'_, AppState>) -> Result<Vec<Entry>, String>
 }
 
 #[tauri::command]
-pub fn set_llm_config(_app: State<'_, AppState>, _config: LlmConfig) -> Result<(), String> {
-    // LLM re-ranker is plumbed in `lib.rs` via the engine; full hot-swap wiring
-    // is part of M4. For now we accept and discard the config to keep the
-    // command signature stable for the frontend.
+pub fn set_llm_config(app: State<'_, AppState>, config: LlmConfig) -> Result<(), String> {
+    let (memory_arc, engine_arc) = extract(&app);
+    // Persist first so the config survives restarts…
+    {
+        let json = serde_json::to_string(&config).map_err(|e| e.to_string())?;
+        let mut memory = memory_arc.lock();
+        memory
+            .set_config(LLM_CONFIG_KEY, &json)
+            .map_err(|e| e.to_string())?;
+    }
+    // …then hot-swap the live re-ranker.
+    engine_arc.lock().set_llm(config);
     Ok(())
 }
 
 #[tauri::command]
+pub fn get_llm_config(app: State<'_, AppState>) -> Result<Option<LlmConfig>, String> {
+    let (memory_arc, _) = extract(&app);
+    let memory = memory_arc.lock();
+    let json = memory.get_config(LLM_CONFIG_KEY).map_err(|e| e.to_string())?;
+    Ok(json.and_then(|j| serde_json::from_str(&j).ok()))
+}
+
+/// Fire a real request against the configured endpoint so "测试连接"
+/// actually tests something. Returns the probe suggestions on success.
+#[tauri::command]
+pub fn test_llm_config(config: LlmConfig) -> Result<Vec<String>, String> {
+    candidates::probe_llm(config)
+}
+
+#[tauri::command]
 pub fn forget_entry(app: State<'_, AppState>, content: String) -> Result<bool, String> {
-    let (memory_arc, _engine) = extract(&app);
-    let mut memory = memory_arc.lock();
-    memory.forget_entry(&content).map_err(|e| e.to_string())
+    let (memory_arc, engine_arc) = extract(&app);
+    let deleted = {
+        let mut memory = memory_arc.lock();
+        memory.forget_entry(&content).map_err(|e| e.to_string())?
+    };
+    // Forgetting must also purge the in-memory trie/frequency table —
+    // otherwise the word keeps resurfacing until the next restart.
+    engine_arc.lock().remove(&content);
+    Ok(deleted)
 }
 
 /// Seed the database with a small starter dictionary so the demo isn't empty.
 #[tauri::command]
 pub fn seed_demo_dictionary(app: State<'_, AppState>) -> Result<ImportResult, String> {
-    let demo: Vec<&str> = vec![
-        "你好", "你好世界", "今天", "明天", "昨天", "谢谢", "再见", "请问",
-        "麻烦", "可以", "我们", "他们", "工作", "学习", "生活", "喜欢",
-        "想要", "需要", "项目", "想法", "hello", "hello world", "hey there",
-        "the quick brown fox", "function", "type4u", "input method",
-        "memory", "completion", "candidate", "const", "let", "return",
-        "import", "export", "async", "await", "impl", "struct", "enum",
-        "pub", "println!", "console.log",
-    ];
-    let words: Vec<String> = demo.iter().map(|w| w.to_string()).collect();
-    let (memory_arc, _engine) = extract(&app);
-    let mut memory = memory_arc.lock();
-    memory
-        .bulk_upsert(&words, "mixed", "imported")
-        .map_err(|e| e.to_string())
+    let words: Vec<String> = crate::demo_words();
+    let (memory_arc, engine_arc) = extract(&app);
+    let result = {
+        let mut memory = memory_arc.lock();
+        memory
+            .bulk_upsert(&words, "mixed", "imported")
+            .map_err(|e| e.to_string())?
+    };
+    let mut engine = engine_arc.lock();
+    for word in &words {
+        engine.insert(word, 1, "mixed".to_string());
+    }
+    Ok(result)
 }

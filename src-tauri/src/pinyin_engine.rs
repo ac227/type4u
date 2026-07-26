@@ -31,26 +31,26 @@ const COMMON_CHARS: &str = "的一是不了在人有我他这中大为上个国�
 /// All valid pinyin syllables (standard Mandarin)
 const PINYIN_SYLLABLES: &[&str] = &[
     "a", "ai", "an", "ang", "ao",
-    "ba", "bai", "ban", "bang", "bao", "be", "bei", "ben", "beng", "bi", "bian", "biao", "bie", "bin", "bing", "bo", "bu",
+    "ba", "bai", "ban", "bang", "bao", "bei", "ben", "beng", "bi", "bian", "biao", "bie", "bin", "bing", "bo", "bu",
     "ca", "cai", "can", "cang", "cao", "ce", "cen", "ceng", "cha", "chai", "chan", "chang", "chao", "che", "chen", "cheng", "chi", "chong", "chou", "chu", "chua", "chuai", "chuan", "chuang", "chui", "chun", "chuo", "ci", "cong", "cou", "cu", "cuan", "cui", "cun", "cuo",
     "da", "dai", "dan", "dang", "dao", "de", "dei", "den", "deng", "di", "dia", "dian", "diao", "die", "ding", "diu", "dong", "dou", "du", "duan", "dui", "dun", "duo",
     "e", "ei", "en", "eng", "er",
     "fa", "fan", "fang", "fei", "fen", "feng", "fo", "fou", "fu",
     "ga", "gai", "gan", "gang", "gao", "ge", "gei", "gen", "geng", "gong", "gou", "gu", "gua", "guai", "guan", "guang", "gui", "gun", "guo",
     "ha", "hai", "han", "hang", "hao", "he", "hei", "hen", "heng", "hong", "hou", "hu", "hua", "huai", "huan", "huang", "hui", "hun", "huo",
-    "ji", "jia", "jian", "jiang", "jiao", "jie", "jin", "jing", "jiong", "jiu", "ju", "jua", "juan", "jue", "jun",
+    "ji", "jia", "jian", "jiang", "jiao", "jie", "jin", "jing", "jiong", "jiu", "ju", "juan", "jue", "jun",
     "ka", "kai", "kan", "kang", "kao", "ke", "kei", "ken", "keng", "kong", "kou", "ku", "kua", "kuai", "kuan", "kuang", "kui", "kun", "kuo",
     "la", "lai", "lan", "lang", "lao", "le", "lei", "leng", "li", "lia", "lian", "liang", "liao", "lie", "lin", "ling", "liu", "long", "lou", "lu", "luan", "lue", "lun", "luo", "lv",
     "ma", "mai", "man", "mang", "mao", "me", "mei", "men", "meng", "mi", "mian", "miao", "mie", "min", "ming", "miu", "mo", "mou", "mu",
     "na", "nai", "nan", "nang", "nao", "ne", "nei", "nen", "neng", "ni", "nian", "niang", "niao", "nie", "nin", "ning", "niu", "nong", "nou", "nu", "nuan", "nue", "nun", "nuo", "nv",
     "o", "ou",
-    "pa", "pai", "pan", "pang", "pao", "pe", "pei", "pen", "peng", "pi", "pian", "piao", "pie", "pin", "ping", "po", "pou", "pu",
-    "qi", "qia", "qian", "qiang", "qiao", "qie", "qin", "qing", "qiong", "qiu", "qu", "qua", "quan", "que", "qun",
+    "pa", "pai", "pan", "pang", "pao", "pei", "pen", "peng", "pi", "pian", "piao", "pie", "pin", "ping", "po", "pou", "pu",
+    "qi", "qia", "qian", "qiang", "qiao", "qie", "qin", "qing", "qiong", "qiu", "qu", "quan", "que", "qun",
     "ran", "rang", "rao", "re", "ren", "reng", "ri", "rong", "rou", "ru", "rua", "ruan", "rui", "run", "ruo",
     "sa", "sai", "san", "sang", "sao", "se", "sen", "seng", "sha", "shai", "shan", "shang", "shao", "she", "shen", "sheng", "shi", "shou", "shu", "shua", "shuai", "shuan", "shuang", "shui", "shun", "shuo", "si", "song", "sou", "su", "suan", "sui", "sun", "suo",
     "ta", "tai", "tan", "tang", "tao", "te", "tei", "teng", "ti", "tian", "tiao", "tie", "ting", "tong", "tou", "tu", "tuan", "tui", "tun", "tuo",
     "wa", "wai", "wan", "wang", "wei", "wen", "weng", "wo", "wu",
-    "xi", "xia", "xian", "xiang", "xiao", "xie", "xin", "xing", "xiong", "xiu", "xu", "xua", "xuan", "xue", "xun",
+    "xi", "xia", "xian", "xiang", "xiao", "xie", "xin", "xing", "xiong", "xiu", "xu", "xuan", "xue", "xun",
     "ya", "yan", "yang", "yao", "ye", "yi", "yin", "ying", "yo", "yong", "you", "yu", "yuan", "yue", "yun",
     "za", "zai", "zan", "zang", "zao", "ze", "zei", "zen", "zeng", "zha", "zhai", "zhan", "zhang", "zhao", "zhe", "zhen", "zheng", "zhi", "zhong", "zhou", "zhu", "zhua", "zhuai", "zhuan", "zhuang", "zhui", "zhun", "zhuo", "zi", "zong", "zou", "zu", "zuan", "zui", "zun", "zuo",
 ];
@@ -65,14 +65,40 @@ pub struct PinyinEngine {
 }
 
 impl PinyinEngine {
-    /// Creates a new PinyinEngine with the built-in character set.
+    /// Creates a new PinyinEngine.
+    ///
+    /// Two tiers:
+    /// 1. The curated frequency list (`COMMON_CHARS`) — these rank first.
+    /// 2. The full CJK Unified Ideographs block (U+4E00..U+9FA5) as a
+    ///    low-priority fallback, so *every* Chinese character is typeable,
+    ///    just ranked after the common ones.
     pub fn new() -> Self {
         let mut index: HashMap<String, Vec<(char, usize)>> = HashMap::new();
+        // COMMON_CHARS contains repeated characters; keep only the first
+        // (= most frequent) occurrence of each char.
+        let mut seen: std::collections::HashSet<char> = std::collections::HashSet::new();
+        let mut rank = 0usize;
 
-        for (freq_rank, ch) in COMMON_CHARS.chars().enumerate() {
+        let add = |ch: char,
+                       index: &mut HashMap<String, Vec<(char, usize)>>,
+                       seen: &mut std::collections::HashSet<char>,
+                       rank: &mut usize| {
+            if !seen.insert(ch) {
+                return;
+            }
             if let Some(p) = ch.to_pinyin() {
                 let pinyin = p.plain().to_string();
-                index.entry(pinyin).or_default().push((ch, freq_rank));
+                index.entry(pinyin).or_default().push((ch, *rank));
+                *rank += 1;
+            }
+        };
+
+        for ch in COMMON_CHARS.chars() {
+            add(ch, &mut index, &mut seen, &mut rank);
+        }
+        for cp in 0x4E00u32..=0x9FA5 {
+            if let Some(ch) = char::from_u32(cp) {
+                add(ch, &mut index, &mut seen, &mut rank);
             }
         }
 
@@ -92,33 +118,63 @@ impl PinyinEngine {
         self.valid_syllables.contains(s)
     }
 
-    /// Segment pinyin string into syllables.
-    /// Uses a simple greedy approach: at each position, try longest match first.
-    fn segment_pinyin(&self, input: &str) -> Vec<String> {
-        let mut result = Vec::new();
-        let bytes = input.as_bytes();
-        let mut i = 0;
+    /// Best-effort segmentation: DFS longest-match-first WITH backtracking.
+    ///
+    /// Plain greedy dies on inputs like "jianguo" (greedy takes "jiang",
+    /// leaving the unparseable "uo"); backtracking recovers "jian" + "guo".
+    /// Returns the segmentation consuming the most input, preferring one
+    /// whose unconsumed remainder is empty or could still grow into a valid
+    /// syllable (the user is mid-keystroke).
+    fn segment_best(&self, input: &str) -> (Vec<String>, usize) {
+        // best = (syllables, consumed_bytes, remainder_acceptable)
+        let mut best: (Vec<String>, usize, bool) = (Vec::new(), 0, false);
+        let mut acc: Vec<String> = Vec::new();
+        let mut visited: std::collections::HashSet<usize> = std::collections::HashSet::new();
+        self.segment_dfs(input, 0, &mut acc, &mut visited, &mut best);
+        (best.0, best.1)
+    }
 
-        while i < bytes.len() {
-            // Try to match longest syllable first (up to 6 characters for "chuang", etc.)
-            let mut matched = false;
-            for len in (1..=6).rev() {
-                if i + len <= bytes.len() {
-                    let syllable = &input[i..i + len];
-                    if self.is_valid_syllable(syllable) {
-                        result.push(syllable.to_string());
-                        i += len;
-                        matched = true;
-                        break;
+    fn segment_dfs(
+        &self,
+        input: &str,
+        pos: usize,
+        acc: &mut Vec<String>,
+        visited: &mut std::collections::HashSet<usize>,
+        best: &mut (Vec<String>, usize, bool),
+    ) {
+        let rem = &input[pos..];
+        let ok = rem.is_empty() || self.is_syllable_prefix(rem);
+        let improves = if ok != best.2 { ok } else { pos > best.1 };
+        if improves {
+            *best = (acc.clone(), pos, ok);
+        }
+        // Fully consumed with a valid segmentation — nothing can beat this.
+        if best.2 && best.1 == input.len() {
+            return;
+        }
+        // Each position's subtree outcome is path-independent — visit once.
+        if !visited.insert(pos) {
+            return;
+        }
+        for len in (1..=6).rev() {
+            if pos + len <= input.len() && input.is_char_boundary(pos + len) {
+                let syllable = &input[pos..pos + len];
+                if self.is_valid_syllable(syllable) {
+                    acc.push(syllable.to_string());
+                    self.segment_dfs(input, pos + len, acc, visited, best);
+                    acc.pop();
+                    if best.2 && best.1 == input.len() {
+                        return;
                     }
                 }
             }
-            if !matched {
-                // No valid syllable found, skip one character (could be invalid input)
-                i += 1;
-            }
         }
-        result
+    }
+
+    /// True if `s` is the beginning of at least one valid syllable
+    /// (e.g. "zh" → true via "zhang", "llo" → false).
+    fn is_syllable_prefix(&self, s: &str) -> bool {
+        !s.is_empty() && self.valid_syllables.iter().any(|v| v.starts_with(s))
     }
 
     /// Query characters by pinyin.
@@ -127,6 +183,10 @@ impl PinyinEngine {
     /// how many input chars were consumed for buffer preservation.
     pub fn query(&self, pinyin: &str) -> Vec<(String, String)> {
         let pinyin = pinyin.trim();
+        // Segmentation slices at byte offsets — non-ASCII input is not pinyin.
+        if pinyin.is_empty() || !pinyin.is_ascii() {
+            return Vec::new();
+        }
 
         // First, try to find exact match (single syllable)
         if let Some(chars) = self.index.get(pinyin) {
@@ -134,19 +194,21 @@ impl PinyinEngine {
             return chars.iter().map(|(c, _)| (c.to_string(), consumed.clone())).collect();
         }
 
-        // Try to segment multi-syllable pinyin
-        let syllables = self.segment_pinyin(pinyin);
-
-        // If we got multiple syllables, try to combine them
-        if syllables.len() > 1 {
-            let combined = self.combine_syllables(&syllables);
-            if !combined.is_empty() {
-                return combined;
-            }
+        // Segment into syllables (backtracking, so "jianguo" → jian+guo).
+        let (syllables, consumed_bytes) = self.segment_best(pinyin);
+        if syllables.is_empty() {
+            return Vec::new();
         }
 
-        // Fallback: no match found
-        Vec::new()
+        // The unsegmented tail is only acceptable if it could still grow into
+        // a valid syllable (the user is mid-keystroke, e.g. "nihaoz" → "z").
+        // Otherwise this is not pinyin at all ("hello" → tail "llo") — bail.
+        let remainder = &pinyin[consumed_bytes..];
+        if !remainder.is_empty() && !self.is_syllable_prefix(remainder) {
+            return Vec::new();
+        }
+
+        self.combine_syllables(&syllables)
     }
 
     /// Combine characters from multiple syllables into possible words/phrases.
@@ -174,26 +236,27 @@ impl PinyinEngine {
 
         let mut results: Vec<(String, String)> = Vec::new();
 
-        // Compute the full consumed prefix (all syllables joinend together)
-        let full_prefix: String = syllables.concat();
-
-        // Add individual top characters from each syllable,
-        // each consuming only its own syllable's characters from the prefix
-        for (i, chars) in char_lists.iter().enumerate() {
-            let consumed = syllables[..=i].concat();
-            for &ch in chars.iter().take(2) {
-                results.push((ch.to_string(), consumed.clone()));
+        // Phrases first, longest first: the full phrase, then shrinking
+        // prefixes down to 2 syllables. Each consumes exactly the input it
+        // covers, so the rest of the pinyin stays in the buffer. Putting
+        // them first also means a downstream `take(limit)` can never drop
+        // the most useful candidate.
+        for end in (2..=syllables.len()).rev() {
+            let phrase: String = char_lists[..end].iter().filter_map(|v| v.first()).collect();
+            if phrase.chars().count() == end {
+                results.push((phrase, syllables[..end].concat()));
             }
         }
 
-        // Add the combined phrase (top-1 char from each syllable concatenated)
-        // This consumes the full input
-        let phrase: String = char_lists.iter()
-            .filter_map(|v| v.first())
-            .collect();
-
-        if phrase.len() > 1 {
-            results.push((phrase, full_prefix));
+        // Then single characters for the FIRST syllable only. (Offering a
+        // later syllable's character would have to consume the earlier
+        // syllables it doesn't represent, silently dropping typed pinyin.)
+        let first_consumed = syllables[0].clone();
+        for &ch in char_lists[0].iter() {
+            let item = (ch.to_string(), first_consumed.clone());
+            if !results.contains(&item) {
+                results.push(item);
+            }
         }
 
         results
@@ -258,10 +321,89 @@ mod tests {
         let engine = PinyinEngine::new();
 
         // Test individual syllables
-        assert!(engine.segment_pinyin("ni").contains(&"ni".to_string()));
-        assert!(engine.segment_pinyin("wo").contains(&"wo".to_string()));
-        assert!(engine.segment_pinyin("zhongguo").contains(&"zhong".to_string()));
-        assert!(engine.segment_pinyin("zhongguo").contains(&"guo".to_string()));
+        assert!(engine.segment_best("ni").0.contains(&"ni".to_string()));
+        assert!(engine.segment_best("wo").0.contains(&"wo".to_string()));
+        assert!(engine.segment_best("zhongguo").0.contains(&"zhong".to_string()));
+        assert!(engine.segment_best("zhongguo").0.contains(&"guo".to_string()));
+    }
+
+    #[test]
+    fn test_backtracking_segmentation() {
+        let engine = PinyinEngine::new();
+        // Greedy-only dies here: "jiang" + "uo" is a dead end; backtracking
+        // must find "jian" + "guo".
+        let (syllables, consumed) = engine.segment_best("jianguo");
+        assert_eq!(syllables, vec!["jian".to_string(), "guo".to_string()]);
+        assert_eq!(consumed, "jianguo".len());
+        assert!(!engine.query("jianguo").is_empty());
+        // "xianggang" (香港): xiang + gang, not xiang + gan + <dead>.
+        let (syllables, _) = engine.segment_best("xianggang");
+        assert_eq!(syllables, vec!["xiang".to_string(), "gang".to_string()]);
+    }
+
+    #[test]
+    fn test_full_cjk_fallback() {
+        let engine = PinyinEngine::new();
+        // Rare-ish chars outside any short curated list must still be typeable.
+        let texts: Vec<String> = engine.query("miao").into_iter().map(|(t, _)| t).collect();
+        assert!(texts.contains(&"喵".to_string()), "喵 should be reachable via 'miao'");
+    }
+
+    #[test]
+    fn test_singles_only_from_first_syllable() {
+        let engine = PinyinEngine::new();
+        // Selecting a single char must never silently consume other syllables:
+        // every single-char candidate's consumed prefix is the first syllable.
+        for (text, consumed) in engine.query("nihao") {
+            if text.chars().count() == 1 {
+                assert_eq!(consumed, "ni", "single {text} consumed {consumed}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_rejects_english_words() {
+        let engine = PinyinEngine::new();
+        // "hello" segments as "he" + unparseable "llo" → must NOT produce
+        // Chinese garbage like 何哦.
+        assert!(engine.query("hello").is_empty());
+        assert!(engine.query("function").is_empty());
+        assert!(engine.query("the").is_empty());
+    }
+
+    #[test]
+    fn test_partial_trailing_syllable_ok() {
+        let engine = PinyinEngine::new();
+        // "nihaoz" = ni + hao + "z" (a valid syllable *prefix*, user mid-keystroke)
+        let results = engine.query("nihaoz");
+        assert!(!results.is_empty());
+        // The phrase candidate consumes exactly "nihao", leaving "z" in the buffer.
+        assert!(results.iter().any(|(_, consumed)| consumed == "nihao"));
+    }
+
+    #[test]
+    fn test_phrase_comes_first() {
+        let engine = PinyinEngine::new();
+        let results = engine.query("nihao");
+        // Multi-syllable input: the combined phrase must be the first result
+        // so a downstream take(N) can never drop it.
+        let (first, consumed) = &results[0];
+        assert!(first.chars().count() > 1, "first result should be the phrase, got {first}");
+        assert_eq!(consumed, "nihao");
+        // 4-syllable input keeps its phrase within the first 8 results.
+        let results = engine.query("haishibuxing");
+        assert!(results
+            .iter()
+            .take(8)
+            .any(|(t, _)| t.chars().count() > 1));
+    }
+
+    #[test]
+    fn test_no_duplicate_chars_for_syllable() {
+        let engine = PinyinEngine::new();
+        let texts: Vec<String> = engine.query("zhong").into_iter().map(|(t, _)| t).collect();
+        let unique: std::collections::HashSet<&String> = texts.iter().collect();
+        assert_eq!(texts.len(), unique.len(), "duplicate chars in index for 'zhong': {texts:?}");
     }
 
     #[test]

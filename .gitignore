@@ -1,5 +1,7 @@
 node_modules
 dist
+out/
+target/
 .DS_Store
 src-tauri/target
 Type4u.app/

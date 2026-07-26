@@ -12,6 +12,7 @@
     activeQuery,
     sessionId,
     selectedIndex,
+    moveSelection,
   } from "./lib/stores";
   import { api } from "./lib/api";
   import type { Candidate } from "./lib/types";
@@ -21,12 +22,8 @@
   let caret = $state(0);
 
   onMount(async () => {
-    try {
-      const res = await api.seedDemoDictionary();
-      status.set(res.inserted > 0 ? `演示词库已植入 (${res.inserted} 词)` : "就绪");
-    } catch {
-      status.set("就绪");
-    }
+    // 首次运行的演示词库由 Rust 端在数据库为空时植入，
+    // 这里不再每次启动都调用 seed（会污染词频统计）。
     await refreshStats();
     await refreshHistory();
     inputEl?.focus();
@@ -38,7 +35,8 @@
 
   function onInput() {
     syncCaret();
-    requestCandidates(input);
+    // 只用光标前的文本取查询，避免在文中编辑时用到光标后的内容。
+    requestCandidates(input.slice(0, caret));
   }
 
   async function acceptCandidate(cand: Candidate) {
@@ -47,8 +45,15 @@
     const queryStart = caret - query.length;
     const before = input.slice(0, queryStart);
     const after = input.slice(caret);
-    const newText = before + cand.text + after;
-    const newCaret = before.length + cand.text.length;
+    // 拼音候选可能只消耗查询的一部分（如 "nihao" 选"你"只消耗 "ni"），
+    // 未消耗的拼音保留在光标后继续输入。
+    const consumedLen =
+      cand.consumed != null && query.startsWith(cand.consumed)
+        ? cand.consumed.length
+        : query.length;
+    const leftover = query.slice(consumedLen);
+    const newText = before + cand.text + leftover + after;
+    const newCaret = before.length + cand.text.length + leftover.length;
 
     try {
       await api.recordInput(
@@ -64,7 +69,7 @@
 
     input = newText;
     caret = newCaret;
-    requestCandidates(newText);
+    requestCandidates(newText.slice(0, newCaret));
     refreshStats();
     refreshHistory();
     queueMicrotask(() => {
@@ -82,6 +87,20 @@
     } else if (e.key === "Escape") {
       e.preventDefault();
       candidates.set([]);
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      moveSelection(1, $candidates.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      moveSelection(-1, $candidates.length);
+    } else if (e.key >= "1" && e.key <= "9" && !e.shiftKey) {
+      // 数字键上屏（与 IMK 层一致）
+      const idx = Number(e.key) - 1;
+      const cand = $candidates[idx];
+      if (cand) {
+        e.preventDefault();
+        acceptCandidate(cand);
+      }
     }
   }
 
@@ -124,7 +143,7 @@
       ></textarea>
 
       <div class="overlay-slot">
-        <CandidateOverlay />
+        <CandidateOverlay onaccept={acceptCandidate} />
       </div>
 
       <div class="hint-row">

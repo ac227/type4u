@@ -32,8 +32,8 @@ targets:
     platform: macOS
     sources:
       - Sources
-    resources:
-      - Resources
+      - path: Resources
+        buildPhase: resources
     dependencies:
       - package: IMKSwift
     settings:

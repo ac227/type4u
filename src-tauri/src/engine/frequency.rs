@@ -37,6 +37,10 @@ impl FrequencyTable {
         self.entries.get(content)
     }
 
+    pub fn remove(&mut self, content: &str) {
+        self.entries.remove(content);
+    }
+
     pub fn levenshtein(a: &str, b: &str) -> usize {
         let a: Vec<char> = a.chars().collect();
         let b: Vec<char> = b.chars().collect();

@@ -38,9 +38,12 @@
         <true/>
     </dict>
 
-    <!-- InputMethodKit registration — CRITICAL for system recognition -->
+    <!-- InputMethodKit registration — CRITICAL for system recognition.
+         macOS mandates the "<bundle-id>_Connection" naming convention
+         (the OS derives this mach service name from the bundle id and
+         connects to it; any other name is never contacted). -->
     <key>InputMethodConnectionName</key>
-    <string>type4u-server</string>
+    <string>com.type4u.inputmethod.IMK_Connection</string>
     <key>InputMethodServerControllerClass</key>
     <string>InputController</string>
     <key>tsInputMethodIconFileKey</key>

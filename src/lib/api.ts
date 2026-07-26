@@ -63,6 +63,17 @@ export const api = {
     await invoke("set_llm_config", { config });
   },
 
+  async getLlmConfig(): Promise<LlmConfig | null> {
+    if (!isTauri()) return null;
+    return invoke("get_llm_config");
+  },
+
+  /** 真正请求一次配置的 LLM 端点，成功返回探测得到的候选。 */
+  async testLlmConfig(config: LlmConfig): Promise<string[]> {
+    if (!isTauri()) throw new Error("仅在 Tauri 应用内可用");
+    return invoke("test_llm_config", { config });
+  },
+
   async forgetEntry(content: string): Promise<boolean> {
     if (!isTauri()) return false;
     return invoke("forget_entry", { content });

@@ -30,6 +30,12 @@ CREATE TABLE IF NOT EXISTS input_history (
 
 CREATE INDEX IF NOT EXISTS idx_history_time ON input_history(timestamp DESC);
 
+-- Simple key/value store for app settings (e.g. the LLM config)
+CREATE TABLE IF NOT EXISTS config (
+    key          TEXT PRIMARY KEY,
+    value        TEXT NOT NULL
+);
+
 -- Per-candidate feedback (used for re-ranking)
 CREATE TABLE IF NOT EXISTS candidate_feedback (
     id           INTEGER PRIMARY KEY,

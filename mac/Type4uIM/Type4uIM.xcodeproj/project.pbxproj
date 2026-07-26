@@ -12,15 +12,22 @@
 		30729D3926A1FBEA3A9D4A8F /* IMKSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 94C40D662147F833ECE163F1 /* IMKSwift */; };
 		4C810782A9AEA15FA421645F /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31AF5C286FBE306B26D12C8E /* main.swift */; };
 		7201F02D451680C53AA960FC /* InputController.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE16AEF57FD9D019793B7027 /* InputController.swift */; };
+		BFAAC9D3B6A505F841B2AE26 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 066617C5D8978A7E72055724 /* Assets.xcassets */; };
+		DEE89C2C5C25B6C84D9F91B2 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 2AE28E51A4A3C76F4DB63A5C /* InfoPlist.strings */; };
+		E98EB056CACC2E3E857FC695 /* AppIcon.tiff in Resources */ = {isa = PBXBuildFile; fileRef = 2C45DCDFA3A950A745FB8BE0 /* AppIcon.tiff */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		066617C5D8978A7E72055724 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		112DD9543A53451ED3E8B99B /* Type4uIM.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Type4uIM.entitlements; sourceTree = "<group>"; };
 		1CFBC656EAAC0A8B0A39D896 /* Candidate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Candidate.swift; sourceTree = "<group>"; };
+		2C45DCDFA3A950A745FB8BE0 /* AppIcon.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = AppIcon.tiff; sourceTree = "<group>"; };
 		31AF5C286FBE306B26D12C8E /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		3F954255DECE7C5E4029EE9B /* HttpClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HttpClient.swift; sourceTree = "<group>"; };
+		4169C413F5ECAC41A24A23B4 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		7CAF4480A203ACB1AD73C604 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		A5698E6948EC723D9D611DF9 /* Type4uIM.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Type4uIM.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A6C6A689F9FC3406EEBBDD1F /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		EE16AEF57FD9D019793B7027 /* InputController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputController.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -36,6 +43,16 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		061D5CE48E65B6B2719AE9B0 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				2C45DCDFA3A950A745FB8BE0 /* AppIcon.tiff */,
+				066617C5D8978A7E72055724 /* Assets.xcassets */,
+				2AE28E51A4A3C76F4DB63A5C /* InfoPlist.strings */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
 		7DBADB2BCE2B11CDF0FF5D03 /* Products */ = {
 			isa = PBXGroup;
 			children = (
@@ -47,6 +64,7 @@
 		8B85337679724312553679C8 = {
 			isa = PBXGroup;
 			children = (
+				061D5CE48E65B6B2719AE9B0 /* Resources */,
 				AD1E2462EBCF1CC833B88092 /* Sources */,
 				7DBADB2BCE2B11CDF0FF5D03 /* Products */,
 			);
@@ -73,6 +91,7 @@
 			buildConfigurationList = C951881AB3BDD8CF202981D5 /* Build configuration list for PBXNativeTarget "Type4uIM" */;
 			buildPhases = (
 				33FE4D3A9EAB2C5D96492B07 /* Sources */,
+				4DDF17A4F01BDB181C215407 /* Resources */,
 				F610FE02131E44F0D92A7927 /* Frameworks */,
 			);
 			buildRules = (
@@ -107,6 +126,7 @@
 			knownRegions = (
 				Base,
 				en,
+				"zh-Hans",
 			);
 			mainGroup = 8B85337679724312553679C8;
 			minimizedProjectReferenceProxies = 1;
@@ -123,6 +143,19 @@
 		};
 /* End PBXProject section */
 
+/* Begin PBXResourcesBuildPhase section */
+		4DDF17A4F01BDB181C215407 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E98EB056CACC2E3E857FC695 /* AppIcon.tiff in Resources */,
+				BFAAC9D3B6A505F841B2AE26 /* Assets.xcassets in Resources */,
+				DEE89C2C5C25B6C84D9F91B2 /* InfoPlist.strings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		33FE4D3A9EAB2C5D96492B07 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -136,6 +169,18 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXVariantGroup section */
+		2AE28E51A4A3C76F4DB63A5C /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				A6C6A689F9FC3406EEBBDD1F /* en */,
+				4169C413F5ECAC41A24A23B4 /* zh-Hans */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
 		474A3ACFC6A7E63336DB28C9 /* Debug */ = {
@@ -151,6 +196,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.type4u.inputmethod.IMK;
 				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 			};
 			name = Debug;
 		};
@@ -298,6 +344,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.type4u.inputmethod.IMK;
 				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
 			};
 			name = Release;
 		};
@@ -311,7 +358,7 @@
 				CE7B465CC080718CE69DF05E /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
+			defaultConfigurationName = Debug;
 		};
 		E3934A06C50BB1A46317FF22 /* Build configuration list for PBXProject "Type4uIM" */ = {
 			isa = XCConfigurationList;
@@ -320,7 +367,7 @@
 				C22BD63D0DE1F58A25EE674C /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
+			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
 

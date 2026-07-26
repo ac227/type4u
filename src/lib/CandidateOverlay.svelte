@@ -1,39 +1,33 @@
 <script lang="ts">
-  import { candidates, selectedIndex, moveSelection } from "./stores";
+  import { candidates, selectedIndex } from "./stores";
   import { sourceClass, sourceLabel, type Candidate } from "./types";
 
-  function handleKey(e: KeyboardEvent) {
-    if ($candidates.length === 0) return;
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      moveSelection(1, $candidates.length);
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      moveSelection(-1, $candidates.length);
-    }
-  }
+  // 点击候选词时的上屏回调，由 App 传入。
+  // 键盘导航（↑↓/数字键/Enter）由编辑器的 keydown 处理，
+  // 不在 window 上挂全局监听——否则会劫持其他输入框的方向键。
+  let { onaccept }: { onaccept?: (cand: Candidate) => void } = $props();
 
-  function selectItem(idx: number) {
+  function acceptItem(idx: number) {
     selectedIndex.set(idx);
+    const cand = $candidates[idx];
+    if (cand) onaccept?.(cand);
   }
 </script>
-
-<svelte:window on:keydown={handleKey} />
 
 {#if $candidates.length > 0}
   <div class="overlay" role="listbox" aria-label="候选词">
     <div class="overlay-header">
       <span class="title">候选</span>
-      <span class="hint">↑↓ 选择 · Enter 确认 · Esc 关闭</span>
+      <span class="hint">↑↓ 选择 · 数字/Enter/点击 上屏 · Esc 关闭</span>
     </div>
     <ul>
       {#each $candidates as cand, idx (cand.text + idx)}
         <li
           class="row"
           class:selected={idx === $selectedIndex}
-          on:click={() => selectItem(idx)}
-          on:mouseenter={() => selectItem(idx)}
-          on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') selectItem(idx); }}
+          onclick={() => acceptItem(idx)}
+          onmouseenter={() => selectedIndex.set(idx)}
+          onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); acceptItem(idx); } }}
           role="option"
           tabindex="0"
           aria-selected={idx === $selectedIndex}
@@ -42,7 +36,9 @@
           <span class="text">{cand.text}</span>
           <span class="meta">
             <span class={sourceClass(cand.source)}>{sourceLabel(cand.source)}</span>
-            <span class="freq-tag">×{cand.frequency}</span>
+            {#if cand.frequency > 1}
+              <span class="freq-tag">×{cand.frequency}</span>
+            {/if}
           </span>
         </li>
       {/each}

@@ -28,6 +28,12 @@ actor HttpClient {
         components.queryItems = [
             URLQueryItem(name: "prefix", value: prefix)
         ]
+        // URLQueryItem leaves '+' unencoded ('+' is a legal RFC 3986 query
+        // char), but the Rust side parses application/x-www-form-urlencoded
+        // where a literal '+' means SPACE. Encode it explicitly so a prefix
+        // like "c++" survives the round-trip.
+        components.percentEncodedQuery = components.percentEncodedQuery?
+            .replacingOccurrences(of: "+", with: "%2B")
         guard let url = components.url else {
             return CandidatesResponse(candidates: [], query: prefix, elapsed_us: 0)
         }

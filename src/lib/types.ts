@@ -1,12 +1,14 @@
 // Shared TypeScript types mirroring the Rust side of the IPC.
 
-export type CandidateSource = "rule" | "learned" | "llm" | "manual";
+export type CandidateSource = "rule" | "learned" | "llm" | "manual" | "pinyin";
 
 export interface Candidate {
   text: string;
   source: CandidateSource;
   score: number;
   frequency: number;
+  /** 拼音候选：本候选消耗的输入前缀（未消耗部分保留继续输入）。 */
+  consumed?: string | null;
 }
 
 export interface CandidateResponse {
@@ -60,6 +62,8 @@ export function sourceLabel(s: CandidateSource): string {
     case "learned": return "📚 学过";
     case "llm":     return "🧠 LLM";
     case "manual":  return "✋ 手动";
+    case "pinyin":  return "🔤 拼音";
+    default:        return s;
   }
 }
 
@@ -69,5 +73,7 @@ export function sourceClass(s: CandidateSource): string {
     case "learned": return "badge badge-learned";
     case "llm":     return "badge badge-llm";
     case "manual":  return "badge badge-manual";
+    case "pinyin":  return "badge badge-pinyin";
+    default:        return "badge";
   }
 }

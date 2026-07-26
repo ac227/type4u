@@ -66,7 +66,8 @@ pub struct CompletionRequest {
 pub struct CompletionEngine {
     pub trie: Trie,
     pub frequency: FrequencyTable,
-    pub llm: Option<Box<dyn LlmReranker>>,
+    pub llm: Option<std::sync::Arc<dyn LlmReranker>>,
+    pub llm_config: Option<LlmConfig>,
 }
 
 impl Default for CompletionEngine {
@@ -81,18 +82,44 @@ impl CompletionEngine {
             trie: Trie::new(),
             frequency: FrequencyTable::new(),
             llm: None,
+            llm_config: None,
         }
     }
 
-    pub fn with_llm(mut self, reranker: Box<dyn LlmReranker>) -> Self {
-        self.llm = Some(reranker);
-        self
+    /// Install (or hot-swap) the LLM re-ranker from a config.
+    /// An empty API key disables the re-ranker.
+    pub fn set_llm(&mut self, config: LlmConfig) {
+        if config.api_key.is_empty() {
+            self.llm = None;
+            self.llm_config = Some(config);
+        } else {
+            self.llm = Some(std::sync::Arc::new(OpenAiReranker::new(config.clone())));
+            self.llm_config = Some(config);
+        }
+    }
+
+    /// Cheap clone of the active re-ranker + its timeout so callers can
+    /// release the engine lock before performing the (slow) network call.
+    pub fn llm_ctx(&self) -> Option<(std::sync::Arc<dyn LlmReranker>, u64)> {
+        let reranker = self.llm.clone()?;
+        let timeout = self
+            .llm_config
+            .as_ref()
+            .map(|c| c.timeout_ms)
+            .unwrap_or(250);
+        Some((reranker, timeout))
     }
 
     pub fn insert(&mut self, content: &str, frequency: u32, language: String) {
         self.trie.insert(content);
         self.frequency
             .increment(content, language, frequency);
+    }
+
+    /// Remove a word from the in-memory structures (mirror of a DB forget).
+    pub fn remove(&mut self, content: &str) {
+        self.trie.remove(content);
+        self.frequency.remove(content);
     }
 
     /// Detect the dominant script of the given input.
@@ -150,16 +177,27 @@ impl CompletionEngine {
                     return word_tail;
                 }
 
-                // Otherwise, use grapheme-based extraction for Chinese.
+                // Otherwise, use grapheme-based extraction for Chinese: take
+                // the last few graphemes but never cross a whitespace or
+                // punctuation boundary — already-committed words separated by
+                // a space must not leak into the query.
                 let graphemes: Vec<&str> = input.graphemes(true).collect();
                 if graphemes.is_empty() {
                     return "";
                 }
-                let take = graphemes.len().min(4);
-                &input[input.len() - graphemes[graphemes.len() - take..]
-                    .iter()
-                    .map(|g| g.len())
-                    .sum::<usize>()..]
+                let mut suffix_len = 0usize;
+                let mut taken = 0usize;
+                for g in graphemes.iter().rev() {
+                    let is_boundary = g.chars().all(|c| {
+                        c.is_whitespace() || (c.is_ascii() && !c.is_ascii_alphanumeric())
+                    });
+                    if is_boundary || taken == 4 {
+                        break;
+                    }
+                    suffix_len += g.len();
+                    taken += 1;
+                }
+                &input[input.len() - suffix_len..]
             }
             Language::En | Language::Code => {
                 // Find the last whitespace/punctuation break.

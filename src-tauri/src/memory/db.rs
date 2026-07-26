@@ -167,10 +167,15 @@ impl MemoryService {
         if prefix.is_empty() {
             return Ok(Vec::new());
         }
-        let pattern = format!("{}%", prefix);
+        // Escape LIKE wildcards so a typed '%' or '_' can't act as one.
+        let escaped = prefix
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        let pattern = format!("{}%", escaped);
         let mut stmt = self.conn.prepare(
             "SELECT id, content, language, frequency, last_seen, source
-             FROM entries WHERE content LIKE ?1 COLLATE NOCASE
+             FROM entries WHERE content LIKE ?1 ESCAPE '\\' COLLATE NOCASE
              ORDER BY frequency DESC LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![pattern, limit as i64], |row| {
@@ -283,7 +288,9 @@ impl MemoryService {
             if trimmed.is_empty() {
                 continue;
             }
-            // If the entry already exists, just bump it.
+            // If the entry already exists, skip it. Importing must be
+            // idempotent — re-running an import (or the demo seed on every
+            // launch) must not inflate frequencies.
             let existing: Option<i64> = tx
                 .query_row(
                     "SELECT id FROM entries WHERE content = ?1",
@@ -292,10 +299,6 @@ impl MemoryService {
                 )
                 .optional()?;
             if existing.is_some() {
-                tx.execute(
-                    "UPDATE entries SET frequency = frequency + 1, last_seen = ?1 WHERE content = ?2",
-                    params![now, trimmed],
-                )?;
                 result.skipped += 1;
             } else {
                 tx.execute(
@@ -312,5 +315,26 @@ impl MemoryService {
 
     pub fn export_entries(&self) -> Result<Vec<Entry>> {
         self.all_entries()
+    }
+
+    pub fn get_config(&self, key: &str) -> Result<Option<String>> {
+        let value = self
+            .conn
+            .query_row(
+                "SELECT value FROM config WHERE key = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(value)
+    }
+
+    pub fn set_config(&mut self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO config (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = ?2",
+            params![key, value],
+        )?;
+        Ok(())
     }
 }

@@ -23,8 +23,9 @@ public final class InputController: IMKInputSessionController {
             server: server,
             panelType: kIMKSingleColumnScrollingCandidatePanel
         )
+        // ANSI keycodes for digits 1-9. NOT contiguous: 5=23, 6=22, 7=26, 8=28, 9=25.
         self.candidatesPanel.setSelectionKeys(
-            [18, 19, 20, 21, 22, 23, 24, 25, 26].map { NSNumber(value: $0) }
+            Self.digitKeyCodes.map { NSNumber(value: $0) }
         )
         self.candidatesPanel.setDismissesAutomatically(false)
         self.candidatesPanel.setAttributes([
@@ -34,21 +35,31 @@ public final class InputController: IMKInputSessionController {
         ])
     }
 
+    /// kVK_ANSI_1 … kVK_ANSI_9 in digit order.
+    private static let digitKeyCodes: [Int] = [
+        kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5,
+        kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9,
+    ]
+
     // MARK: - IMKStateSetting
 
     public override func activateServer(_ sender: any IMKTextInput) {
         NSLog("Type4uIM: activateServer")
-        compositionBuffer = ""
-        candidates = []
-        selectedIndex = 0
+        resetState()
+        ensureEngineRunning()
     }
 
     public override func deactivateServer(_ sender: any IMKTextInput) {
         NSLog("Type4uIM: deactivateServer")
+        resetState()
+        hideCandidateWindow()
+    }
+
+    private func resetState() {
         compositionBuffer = ""
         candidates = []
         selectedIndex = 0
-        hideCandidateWindow()
+        lastQuery = ""
     }
 
     // MARK: - State
@@ -61,6 +72,11 @@ public final class InputController: IMKInputSessionController {
 
     /// Index of the selected candidate (highlighted).
     private var selectedIndex: Int = 0
+
+    /// The query string the server actually extracted for the current
+    /// `candidates` (the *tail* of the buffer we sent). `Candidate.consumed`
+    /// is relative to this, NOT to the full composition buffer.
+    private var lastQuery: String = ""
 
     /// Session ID — random per-app-launch.
     private let sessionId: String = UUID().uuidString
@@ -88,16 +104,20 @@ public final class InputController: IMKInputSessionController {
         NSLog("Type4uIM: inputText() called with: '\(string)'")
         currentClient = sender
 
-        for ch in string {
-            if ch == "\r" || ch == "\t" || ch == "\u{1B}" {
-                continue
+        let letters = string.filter { $0.isASCII && $0.isLetter }
+        if letters.isEmpty {
+            // Digits, punctuation, spaces… — when idle they must reach the
+            // app untouched; while composing we commit the raw buffer first
+            // and still let the keystroke through.
+            if compositionBuffer.isEmpty {
+                return false
             }
-            compositionBuffer.append(ch)
+            commitBuffer(client: sender)
+            return false
         }
 
-        if !compositionBuffer.isEmpty {
-            updateCandidatesFromEngine(prefix: compositionBuffer, client: sender)
-        }
+        compositionBuffer.append(contentsOf: letters)
+        updateCandidatesFromEngine(prefix: compositionBuffer, client: sender)
         return true
     }
 
@@ -112,87 +132,167 @@ public final class InputController: IMKInputSessionController {
         let modifiers = event.modifierFlags
         currentClient = sender
 
-        // ── Number key 1-9 → commit candidate ────────────────────────────
-        if !modifiers.contains(.command) && !modifiers.contains(.control) {
-            for i in 0..<min(9, candidates.count) {
-                let numberKeys: [Int] = [18, 19, 20, 21, 22, 23, 24, 25, 26]
-                if keyCode == numberKeys[i] {
-                    commitCandidate(at: i, client: sender)
-                    return true
-                }
+        // ── App shortcuts (⌘ / ⌃ / ⌥) always pass through ────────────────
+        if modifiers.contains(.command) || modifiers.contains(.control) || modifiers.contains(.option) {
+            return false
+        }
+
+        let composing = !compositionBuffer.isEmpty
+
+        // ── Digit 1-9 → commit candidate (character-based: Shift+1 = '!'
+        //    or '=' must never select) ──────────────────────────────────────
+        if !candidates.isEmpty,
+           let chars = event.charactersIgnoringModifiers,
+           chars.count == 1,
+           let digit = Int(chars), (1...9).contains(digit) {
+            if digit <= candidates.count {
+                commitCandidate(at: digit - 1, client: sender)
             }
+            return true
         }
 
         // ── Up / Down → navigate candidates ─────────────────────────────
-        if keyCode == kVK_DownArrow && !candidates.isEmpty {
-            selectedIndex = (selectedIndex + 1) % candidates.count
+        if keyCode == kVK_DownArrow || keyCode == kVK_UpArrow {
+            guard !candidates.isEmpty else {
+                // Swallow while composing (the caret is inside marked text);
+                // pass through when idle.
+                return composing
+            }
+            let delta = keyCode == kVK_DownArrow ? 1 : candidates.count - 1
+            selectedIndex = (selectedIndex + delta) % candidates.count
             updateMarkedText(client: sender)
-            return true
-        }
-        if keyCode == kVK_UpArrow && !candidates.isEmpty {
-            selectedIndex = (selectedIndex - 1 + candidates.count) % candidates.count
-            updateMarkedText(client: sender)
+            candidatesPanel.selectCandidate(Int(selectedIndex))
             return true
         }
 
         // ── Tab / Shift+Tab → next/prev ─────────────────────────────────
         if keyCode == kVK_Tab {
+            guard !candidates.isEmpty else { return false }
             if modifiers.contains(.shift) {
                 selectedIndex = (selectedIndex - 1 + candidates.count) % candidates.count
             } else {
-                selectedIndex = (selectedIndex + 1) % max(1, candidates.count)
+                selectedIndex = (selectedIndex + 1) % candidates.count
             }
             updateMarkedText(client: sender)
+            candidatesPanel.selectCandidate(Int(selectedIndex))
             return true
+        }
+
+        // ── Space → commit the highlighted candidate ────────────────────
+        if keyCode == kVK_Space {
+            if !candidates.isEmpty && selectedIndex < candidates.count {
+                commitCandidate(at: selectedIndex, client: sender)
+                return true
+            }
+            if composing {
+                // No candidates: commit the raw buffer, let the space through.
+                commitBuffer(client: sender)
+            }
+            return false
         }
 
         // ── Return → commit ─────────────────────────────────────────────
         if keyCode == kVK_Return {
             if !candidates.isEmpty && selectedIndex < candidates.count {
                 commitCandidate(at: selectedIndex, client: sender)
-            } else if !compositionBuffer.isEmpty {
-                commitBuffer(client: sender)
+                return true
             }
-            return true
+            if composing {
+                commitBuffer(client: sender)
+                return true
+            }
+            return false // idle — the app gets its Enter
         }
 
         // ── Escape → cancel ─────────────────────────────────────────────
         if keyCode == kVK_Escape {
+            guard composing || !candidates.isEmpty else { return false }
             cancelComposition(client: sender)
             return true
         }
 
         // ── Backspace ───────────────────────────────────────────────────
         if keyCode == kVK_Delete {
-            if !compositionBuffer.isEmpty {
-                compositionBuffer.remove(at: compositionBuffer.index(before: compositionBuffer.endIndex))
-                if compositionBuffer.isEmpty {
-                    hideCandidateWindow()
-                    clearMarkedText(client: sender)
-                } else {
-                    updateCandidatesFromEngine(prefix: compositionBuffer, client: sender)
-                }
-                return true
+            guard composing else { return false }
+            compositionBuffer.remove(at: compositionBuffer.index(before: compositionBuffer.endIndex))
+            if compositionBuffer.isEmpty {
+                candidates = []
+                selectedIndex = 0
+                lastQuery = ""
+                hideCandidateWindow()
+                clearMarkedText(client: sender)
+            } else {
+                updateCandidatesFromEngine(prefix: compositionBuffer, client: sender)
             }
-            return false
+            return true
         }
 
         // ── Printable characters ─────────────────────────────────────────
         if let chars = event.charactersIgnoringModifiers, !chars.isEmpty {
-            if modifiers.contains(.command) || modifiers.contains(.control) {
-                return false
+            let letters = chars.filter { $0.isASCII && $0.isLetter }
+            if !letters.isEmpty {
+                compositionBuffer.append(contentsOf: letters)
+                updateCandidatesFromEngine(prefix: compositionBuffer, client: sender)
+                return true
             }
-            for ch in chars {
-                if ch == "\r" || ch == "\t" || ch == "\u{1B}" {
-                    continue
-                }
-                compositionBuffer.append(ch)
+            // Non-letter (digit while no candidates, punctuation, or a
+            // function/arrow key's U+F7xx control character): never absorb
+            // it into the pinyin buffer. Commit what we have and pass the
+            // keystroke through.
+            if composing {
+                commitBuffer(client: sender)
             }
-            updateCandidatesFromEngine(prefix: compositionBuffer, client: sender)
-            return true
+            return false
         }
 
         return false
+    }
+
+    // MARK: - Engine auto-launch
+
+    /// Last time we tried to launch the engine app (throttled).
+    private static var lastEngineLaunchAttempt: Date = .distantPast
+
+    /// The IME is useless without the Rust engine on 127.0.0.1:18765.
+    /// When the user switches to Type4u, health-check the engine and launch
+    /// the Type4u.app settings/engine bundle in the background if needed.
+    private func ensureEngineRunning() {
+        Task {
+            if await engine.healthCheck() { return }
+            await MainActor.run { Self.launchEngineApp() }
+        }
+    }
+
+    private static func launchEngineApp() {
+        let now = Date()
+        guard now.timeIntervalSince(lastEngineLaunchAttempt) > 10 else { return }
+        lastEngineLaunchAttempt = now
+
+        var appURL = NSWorkspace.shared
+            .urlForApplication(withBundleIdentifier: "com.type4u.inputmethod")
+        if appURL == nil {
+            let fallbacks = [
+                "/Applications/Type4u.app",
+                (NSHomeDirectory() as NSString).appendingPathComponent("Applications/Type4u.app"),
+            ]
+            appURL = fallbacks
+                .map { URL(fileURLWithPath: $0) }
+                .first { FileManager.default.fileExists(atPath: $0.path) }
+        }
+        guard let url = appURL else {
+            NSLog("Type4uIM: engine app (com.type4u.inputmethod) not found — no candidates until Type4u.app is running")
+            return
+        }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = false
+        config.addsToRecentItems = false
+        NSWorkspace.shared.openApplication(at: url, configuration: config) { _, error in
+            if let error {
+                NSLog("Type4uIM: failed to launch engine app: \(error.localizedDescription)")
+            } else {
+                NSLog("Type4uIM: engine app launched from \(url.path)")
+            }
+        }
     }
 
     // MARK: - Engine communication
@@ -207,6 +307,7 @@ public final class InputController: IMKInputSessionController {
 
                 self.candidates = result.candidates
                 self.selectedIndex = 0
+                self.lastQuery = result.query
 
                 if self.candidates.isEmpty {
                     // 保持显示拼音，带下划线表示正在输入
@@ -219,9 +320,10 @@ public final class InputController: IMKInputSessionController {
                             selectionRange: NSRange(location: self.compositionBuffer.count, length: 0),
                             replacementRange: NSRange(location: NSNotFound, length: 0)
                         )
-                        // 保持候选窗口打开，让用户知道输入法正在工作
+                        self.hideCandidateWindow()
                     } else {
                         self.clearMarkedText(client: client)
+                        self.hideCandidateWindow()
                     }
                 } else {
                     self.updateMarkedText(client: client)
@@ -258,33 +360,49 @@ public final class InputController: IMKInputSessionController {
     private func commitCandidate(at index: Int, client: any IMKTextInput) {
         guard index < candidates.count else { return }
         let chosen = candidates[index].text
+        // Snapshot BEFORE mutating: the async /record below must report what
+        // the user actually typed, not the post-commit leftover.
+        let typedSnapshot = compositionBuffer
 
-        client.insertText(chosen, replacementRange: NSRange(location: NSNotFound, length: 0))
+        // The server extracted `lastQuery` from the *tail* of the buffer we
+        // sent. Anything before it ("hello " in "hello nihao") is raw text
+        // the user typed earlier — commit it verbatim, never drop it.
+        var head = ""
+        var queryPart = compositionBuffer
+        if !lastQuery.isEmpty && compositionBuffer.hasSuffix(lastQuery) {
+            head = String(compositionBuffer.dropLast(lastQuery.count))
+            queryPart = lastQuery
+        }
+
+        // A pinyin candidate may consume only part of the query
+        // (e.g. "nihao" → 你 consumes "ni"); the rest stays in the buffer
+        // for continued typing.
+        var leftover = ""
+        if let consumed = candidates[index].consumed,
+           !consumed.isEmpty,
+           queryPart.hasPrefix(consumed) {
+            leftover = String(queryPart.dropFirst(consumed.count))
+        }
+
+        client.insertText(
+            head + chosen,
+            replacementRange: NSRange(location: NSNotFound, length: 0)
+        )
 
         Task {
             await engine.recordInput(
                 sessionId: sessionId,
                 context: nil,
-                typed: compositionBuffer,
+                typed: typedSnapshot,
                 chosen: chosen,
                 source: "imk"
             )
         }
 
-        // If the candidate specifies a consumed prefix, only remove that part.
-        // The remainder stays in the buffer for continued pinyin input.
-        if let consumed = candidates[index].consumed, !consumed.isEmpty {
-            if compositionBuffer.hasPrefix(consumed) {
-                compositionBuffer = String(compositionBuffer.dropFirst(consumed.count))
-            } else {
-                compositionBuffer = ""
-            }
-        } else {
-            compositionBuffer = ""
-        }
-
+        compositionBuffer = leftover
         candidates = []
         selectedIndex = 0
+        lastQuery = ""
 
         if !compositionBuffer.isEmpty {
             // Continue typing — re-query with remaining buffer
@@ -297,16 +415,12 @@ public final class InputController: IMKInputSessionController {
     private func commitBuffer(client: any IMKTextInput) {
         guard !compositionBuffer.isEmpty else { return }
         client.insertText(compositionBuffer, replacementRange: NSRange(location: NSNotFound, length: 0))
-        compositionBuffer = ""
-        candidates = []
-        selectedIndex = 0
+        resetState()
         hideCandidateWindow()
     }
 
     private func cancelComposition(client: any IMKTextInput) {
-        compositionBuffer = ""
-        candidates = []
-        selectedIndex = 0
+        resetState()
         clearMarkedText(client: client)
         hideCandidateWindow()
     }

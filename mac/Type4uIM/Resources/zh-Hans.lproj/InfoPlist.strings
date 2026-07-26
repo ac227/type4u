@@ -1,0 +1,2 @@
+/* 输入法菜单里输入模式的显示名（对应 ComponentInputModeDict 的模式 key） */
+"com.type4u.inputmethod.IMK.Complex" = "Type4u 拼音";

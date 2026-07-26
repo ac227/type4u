@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { api } from "./api";
   import { status } from "./stores";
   import type { LlmConfig } from "./types";
@@ -11,12 +12,26 @@
   });
 
   let saved = $state(false);
+  let testing = $state(false);
+
+  onMount(async () => {
+    try {
+      const stored = await api.getLlmConfig();
+      if (stored) config = stored;
+    } catch {
+      // 没有已保存的配置时保持默认值。
+    }
+  });
 
   async function handleSave() {
     try {
       await api.setLlmConfig(config);
       saved = true;
-      status.set("LLM 配置已保存");
+      status.set(
+        config.api_key
+          ? "LLM 配置已保存，重排已启用"
+          : "LLM 配置已保存（API Key 为空，重排未启用）"
+      );
       setTimeout(() => { saved = false; }, 2000);
     } catch (e) {
       status.set(`保存失败: ${(e as Error).message}`);
@@ -24,13 +39,20 @@
   }
 
   async function handleTest() {
+    testing = true;
     status.set("正在测试 LLM 连接…");
     try {
-      // The test is implicit — we just try to save
-      await api.setLlmConfig(config);
-      status.set("LLM 配置有效");
+      const suggestions = await api.testLlmConfig(config);
+      status.set(
+        suggestions.length > 0
+          ? `LLM 连接成功，返回示例候选: ${suggestions.slice(0, 3).join("、")}`
+          : "LLM 连接成功（未返回候选，请检查模型名）"
+      );
     } catch (e) {
-      status.set(`LLM 连接失败: ${(e as Error).message}`);
+      const msg = typeof e === "string" ? e : (e as Error).message;
+      status.set(`LLM 连接失败: ${msg}`);
+    } finally {
+      testing = false;
     }
   }
 </script>
@@ -89,7 +111,9 @@
   </div>
 
   <div class="actions">
-    <button onclick={handleTest}>测试连接</button>
+    <button onclick={handleTest} disabled={testing}>
+      {testing ? "测试中…" : "测试连接"}
+    </button>
     <button class="primary" onclick={handleSave}>
       {saved ? "已保存 ✓" : "保存配置"}
     </button>
