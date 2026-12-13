@@ -1,68 +1,59 @@
 #!/bin/bash
-# install-mac.sh — 一键安装 Type4u 输入法到当前用户
+# install-mac.sh — installs the single-process Type4u input method.
 #
-#   1. 若还没有构建产物，先执行 ./build-mac.sh release
-#   2. 把 Type4uIM.app 拷贝到 ~/Library/Input Methods/
-#   3. 重启正在运行的旧输入法进程并刷新输入法列表
+#   1. build if out/Type4uIM.app does not exist
+#   2. stop any old Type4uIM / Tauri engine processes
+#   3. copy Type4uIM.app to ~/Library/Input Methods/
+#   4. refresh LaunchServices + input source list, then launch it
 #
-# 用法: ./install-mac.sh
+# Usage: ./install-mac.sh
 
-set -eo pipefail
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-BUNDLE="$SCRIPT_DIR/out/Type4u.app"
-IMK_SRC="$BUNDLE/Contents/Resources/Type4uIM.app"
-IMK_DEST="$HOME/Library/Input Methods/Type4uIM.app"
+BUNDLE="$SCRIPT_DIR/out/Type4uIM.app"
+DEST="$HOME/Library/Input Methods/Type4uIM.app"
 
-if [ ! -d "$IMK_SRC" ]; then
-  echo "==> 未找到构建产物，先执行完整构建…"
+if [ ! -d "$BUNDLE" ]; then
+  echo "==> 未找到构建产物，先执行构建…"
   "$SCRIPT_DIR/build-mac.sh" release
 fi
 
-if [ ! -d "$IMK_SRC" ]; then
-  echo "ERROR: 构建后仍未找到 $IMK_SRC" >&2
+if [ ! -d "$BUNDLE" ]; then
+  echo "ERROR: 构建后仍未找到 $BUNDLE" >&2
   exit 1
 fi
 
-echo "==> 停止旧的输入法/引擎进程（如有）"
+echo "==> 停止旧进程（Type4uIM / 旧 Tauri 引擎）"
 killall Type4uIM 2>/dev/null || true
 killall type4u 2>/dev/null || true
+killall Type4u 2>/dev/null || true
 
-# 引擎装到 /Applications（不可写则退回 ~/Applications），
-# 这样输入法激活时能通过 LaunchServices 找到并自动拉起它。
-ENGINE_DEST="/Applications/Type4u.app"
-if [ ! -w "/Applications" ]; then
-  mkdir -p "$HOME/Applications"
-  ENGINE_DEST="$HOME/Applications/Type4u.app"
-fi
-echo "==> 安装引擎 Type4u.app 到 $ENGINE_DEST"
-rm -rf "$ENGINE_DEST"
-cp -a "$BUNDLE" "$ENGINE_DEST"
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$ENGINE_DEST" 2>/dev/null || true
-
-echo "==> 安装 Type4uIM.app 到 ~/Library/Input Methods/"
+echo "==> 安装到 $DEST"
 mkdir -p "$HOME/Library/Input Methods"
-rm -rf "$IMK_DEST"
-cp -a "$IMK_SRC" "$IMK_DEST"
+rm -rf "$DEST"
+cp -a "$BUNDLE" "$DEST"
 
-echo "==> 后台启动补全引擎"
-open -g "$ENGINE_DEST" || true
-
-echo "==> 刷新输入法注册（会短暂重启菜单栏）"
+echo "==> 刷新输入法注册"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST" 2>/dev/null || true
 killall SystemUIServer 2>/dev/null || true
+
+echo "==> 启动 Type4u（菜单栏 + 输入法服务）"
+open "$DEST" || true
 
 cat <<EOF
 
 === 安装完成 ===
 
-引擎已安装到 $ENGINE_DEST 并在后台启动
-（切换到 Type4u 输入法时，引擎若未运行也会被自动拉起）。
+Type4u.app 已安装到：
+  $DEST
 
-接下来（只需做一次）：
-  1. 打开 系统设置 → 键盘 → 文字输入 → 输入法 → 编辑…
-  2. 点左下角 “+”，在「简体中文」分类下找到 “Type4u” 并添加
-     （若列表里没有，请注销并重新登录后再试）
+它是一个单进程应用：输入法、引擎、菜单栏和设置窗口都在同一个 App 里。
+如果之前已经添加过 Type4u 输入法，无需重新添加；否则：
 
-然后在任意应用里用 ⌃Space（或 fn/🌐）切换到 Type4u 开始输入。
-详细用法与故障排查见 docs/macos-usage.md
+  系统设置 → 键盘 → 文字输入 → 输入法 → 编辑…
+  点 “+”，在「简体中文」下选择 Type4u。
+
+菜单栏的键盘图标可以打开记忆面板、试用编辑器、AI 配置与登录启动开关。
+旧的 /Applications/Type4u.app（Tauri 版本）已不再使用，可手动删除。
 EOF

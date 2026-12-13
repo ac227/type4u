@@ -1,15 +1,10 @@
 # Type4u 在 macOS 上的安装与使用指南
 
-Type4u 由两部分组成，**两者都装好才能正常打字**：
+Type4u 是一个**单进程原生应用**：`Type4uIM.app` 同时是系统输入法、补全引擎、菜单栏入口和设置窗口。
 
-| 组件 | 作用 | 位置 |
-|------|------|------|
-| `Type4uIM.app` | 系统级输入法（IMK），负责接收按键、显示候选窗 | `~/Library/Input Methods/` |
-| `Type4u.app` | 补全引擎 + 设置界面（Tauri），在 `127.0.0.1:18765` 提供候选词 | 任意位置，如 `/Applications` |
-
-输入法本身不做任何计算——每一次按键它都去问本机的引擎。**引擎没在运行时，输入法只会显示你输入的拼音字母，不出候选词。**
-
-好在你通常不用操心这一点：`install-mac.sh` 会把引擎装到 `/Applications` 并启动；之后每次**切换到 Type4u 输入法时，若引擎未运行会被自动拉起**（后台启动，不抢焦点）。
+- 安装位置：`~/Library/Input Methods/Type4uIM.app`（显示名 **Type4u**）
+- 数据库：`~/Library/Application Support/com.type4u.inputmethod/type4u.db`
+- 没有后台 HTTP 服务，不占用 18765 端口，也没有第二个常驻进程
 
 ---
 
@@ -21,19 +16,14 @@ Type4u 由两部分组成，**两者都装好才能正常打字**：
 ./install-mac.sh
 ```
 
-脚本会自动完成：构建（如需要）→ 引擎装入 `/Applications`（不可写则 `~/Applications`）并后台启动 → `Type4uIM.app` 拷入 `~/Library/Input Methods/` → 刷新输入法注册。
+脚本会自动完成：构建（如需要）→ 停止旧进程 → 拷入 `~/Library/Input Methods/` → 刷新注册 → 启动应用。
 
 ### 方式 B：手动安装
 
 ```bash
-# 1. 构建（产物在 out/Type4u.app）
 ./build-mac.sh release
-
-# 2. 安装输入法组件
-cp -R out/Type4u.app/Contents/Resources/Type4uIM.app ~/Library/Input\ Methods/
-
-# 3. 刷新（或直接注销重新登录）
-killall SystemUIServer
+cp -R out/Type4uIM.app ~/Library/Input\ Methods/
+open ~/Library/Input\ Methods/Type4uIM.app
 ```
 
 ### 在系统设置中添加输入法（只需一次）
@@ -42,19 +32,9 @@ killall SystemUIServer
 2. 点左下角 **“+”**
 3. 在左侧选 **简体中文**，找到 **Type4u**，点 **添加**
 
-> 如果列表里找不到 Type4u：**注销并重新登录**（macOS 对新装输入法的注册经常要到下次登录才生效），再回到这一步。
+> 如果列表里找不到 Type4u：**注销并重新登录**（macOS 对新装输入法的注册经常要到下次登录才生效）。
 
-### 补全引擎
-
-一键脚本已把引擎装到 `/Applications/Type4u.app` 并启动；切换到 Type4u 输入法时它也会**自动拉起**，一般无需手动管理。它的窗口是设置界面（记忆面板 / AI 配置 / 短语管理），可以随手关到后台。
-
-手动启动（如果你没用一键脚本）：
-
-```bash
-open /Applications/Type4u.app   # 或 out/Type4u.app
-```
-
-想开机自启见下文「开机自动启动引擎（可选）」。
+安装后应用会常驻菜单栏（键盘图标）。第一次启动会自动打开一次记忆面板，之后静默运行。
 
 ---
 
@@ -66,15 +46,20 @@ open /Applications/Type4u.app   # 或 out/Type4u.app
 
 | 按键 | 行为 |
 |------|------|
-| `a`–`z` | 进入拼音组合，候选窗自动弹出 |
-| **空格** | 上屏当前高亮候选（拼音输入法的标准习惯） |
+| `a`–`z` | 进入拼音组合，横排候选栏自动弹出；同时会给出英文单词候选 |
+| **空格** | 上屏当前高亮候选 |
 | **1–9** | 直接上屏对应序号的候选 |
 | **回车** | 上屏当前高亮候选；无候选时原样上屏已输入的字母 |
-| **↑ / ↓**、**Tab / ⇧Tab** | 在候选间移动高亮 |
+| **← / →**、**↑ / ↓**、**Tab / ⇧Tab** | 在候选间移动高亮 |
 | **退格** | 删除一个拼音字母，候选实时刷新 |
 | **Esc** | 取消本次输入 |
-| 标点 / 数字（无候选时） | 不参与组词，直接输入 |
+| **单击 Shift**（不按其他键） | 切换「中英混合 / 纯英文」模式；光标旁会短暂显示「中英 / 英」 |
+| `, . ? ! : ; ( ) < > [ ] \ ~` | 在中英混合模式下输入全角标点（，。？！：；（）《》【】、～），引号成对交替 |
 | ⌘ / ⌃ / ⌥ 组合键 | 全部穿透给应用，快捷键不受影响 |
+
+**中英混合**（默认）：一个候选栏里同时给出拼音词组和英文单词，适合写中文时夹带 `api`、`GitHub` 这类词。中文优先——只要输入有真实的中文读法（`gan`、`nihao`、`nh`），中文字词就排在英文前面；`api`、`hello` 这种拼不出中文的词则直接以英文候选置顶。
+
+**纯英文**：所有按键（字母、数字、标点）直接交给应用，不再组词、不弹候选。再单击一次 Shift 回到中英混合。菜单栏的 Type4u 菜单里也有对应的切换项。
 
 ### 连续输入与「保留未消耗的拼音」
 
@@ -82,61 +67,105 @@ open /Applications/Type4u.app   # 或 out/Type4u.app
 
 ### 候选从哪来
 
-候选按分数混排，来源包括：你的**终身记忆库**（用得越多排越前）、拼音引擎（词组优先）、Trie 前缀补全（英文/代码）、拼写纠错，以及可选的 **LLM 重排**。每次选字都会写回记忆库，输入法会越用越懂你。
+候选按分数混排，来源包括：
 
-### 配置 LLM 增强（可选）
+- **终身记忆库**：用得越多排越前；每次选字都会写回。
+- **内置中文词库**：约 6.8 万条常用词组（`yinhang` → 银行、`rengongzhineng` → 人工智能），按 Rime 字频和 jieba 词频混排。
+- **简拼**：输入每个字的首字母即可出常用词，例如 `nh` → 你好、`bj` → 北京、`sm` → 什么、`zm` → 怎么。
+- **内置英文词表**：约 2 万个高频英文单词和常见技术词（`api`、`github`、`swift`），按前缀补全。
+- **Trie 前缀补全**（你添加过的英文/代码词）、**拼写纠错**，以及可选的 **LLM 重排**。
 
-1. 打开 `Type4u.app` → 右侧 **AI 配置** 标签
-2. 填 API 地址（OpenAI 兼容均可：OpenAI / Claude 网关 / Ollama / vLLM…）、API Key、模型名
-3. 点 **测试连接** 确认连通，再点 **保存配置** —— 保存即生效，无需重启
-4. 想关闭：清空 API Key 再保存
-
-### 词库管理
-
-设置界面右侧面板：
-
-- **记忆**：词频统计、Top 10 高频词、输入历史；点词条旁 “×” 可**遗忘**（立即从候选中消失）
-- **短语**：手动添加自定义短语（中文短语可直接用拼音打出）
-- **导入/导出**：支持 `.txt`（空白分隔）、`.csv`、`.json`（字符串数组或本应用导出的格式）
+词库数据与许可说明见 [NOTICE.md](../mac/Type4uCore/Sources/Type4uCore/Resources/NOTICE.md)。
 
 ---
 
-## 三、故障排查
+## 三、菜单栏与设置窗口
+
+点击菜单栏的键盘图标：
+
+| 菜单项 | 作用 |
+|--------|------|
+| 打开 Type4u | 打开主窗口（记忆面板） |
+| 试用编辑器 | 在应用内测试候选、上屏与记忆更新 |
+| 设置… | 打开 AI 配置 |
+| 在登录时启动 | 通过 `SMAppService` 注册/取消登录项 |
+| 关于 Type4u | 版本、架构说明、数据库路径 |
+| 退出 Type4u | 结束本进程；下次切换到 Type4u 时系统会自动重新启动它 |
+
+主窗口左侧有五个面板：
+
+### 记忆
+- 总词条 / 今日输入 / 累计输入统计
+- Top 10 高频词（点 “×” 可**遗忘**，立即从候选中消失）
+- 最近 30 次输入历史
+- **植入演示词库**、**导入词库**、**导出词库**、刷新
+
+### 短语
+- 手动添加固定短语（中文短语可直接用拼音打出）
+- 语言标签、搜索（词条超过 10 条时出现）、删除
+
+### AI 配置（可选）
+1. 填 API 地址（OpenAI 兼容均可：OpenAI / Claude 网关 / 硅基流动 / Ollama / vLLM…）、API Key、模型名、超时
+2. 点 **测试连接** 确认连通，再点 **保存配置** —— 保存即生效，无需重启
+3. 想关闭：清空 API Key 再保存
+
+### 试用
+与真实输入法共用同一套引擎和记忆。Enter 上屏，↑↓/Tab 选择，数字键直接选，Esc 取消；底部显示当前查询、语言、延迟和状态。
+
+### 关于
+版本信息、功能说明、数据库路径（可打开目录或拷贝路径）。
+
+### 导入 / 导出格式
+
+- `.json`：字符串数组、`{ "words": [...] }`，或本应用导出的 Entry 对象数组（读取 `content`）
+- `.csv`：按逗号或换行分隔
+- `.txt`：按空白分隔
+
+导出为 Entry 数组，字段名保持 snake_case，可直接再导入。
+
+---
+
+## 四、故障排查
 
 | 现象 | 原因与解决 |
 |------|-----------|
-| 切到 Type4u 后打字毫无反应（字母直接上屏） | 多半是旧版本的连接名 bug（`InputMethodConnectionName` 必须是 `com.type4u.inputmethod.IMK_Connection`，macOS 按 bundle ID 推导，旧版用了自定义名字导致系统永远连不上）。重新运行 `./install-mac.sh` 装新版，然后 `killall Type4uIM` 并重新切换输入法 |
-| 只出拼音字母、没有候选窗 | 引擎没在运行且自动拉起失败（引擎不在 `/Applications`）。运行 `./install-mac.sh`，或手动 `open /Applications/Type4u.app`；用 `curl http://127.0.0.1:18765/health` 验证（应返回 `{"status":"ok",…}`） |
-| 系统设置里找不到 Type4u | 新输入法要重新登录才注册。确认 `~/Library/Input Methods/Type4uIM.app` 存在后**注销重登** |
-| 引擎启动报端口占用 | 18765 被占（多半是开了两个 Type4u.app）。引擎会照常启动但不服务输入法；关掉多余实例再启动 |
-| 更新后行为没变 | 旧输入法进程还活着：`killall Type4uIM` 后重新切换到 Type4u，或注销重登 |
+| 切到 Type4u 后打字毫无反应（字母直接上屏） | 先确认 `~/Library/Input Methods/Type4uIM.app` 存在且是当前版本；运行 `./install-mac.sh` 后 `killall Type4uIM`，再重新切换输入法 |
+| 只出拼音字母、没有候选窗 | 应用进程没启动。菜单栏图标应存在；否则 `open ~/Library/Input\ Methods/Type4uIM.app`。也可查看日志（见下） |
+| 系统设置里找不到 Type4u | 新输入法要重新登录才注册。确认安装路径后**注销重登** |
+| 更新后行为没变 | 旧进程还活着：`killall Type4uIM` 后重新切换到 Type4u |
 | 候选排序不理想 | 多用几次想要的词（记忆库会学习），或在「短语」里手动添加 |
+| 菜单栏没有图标 | 应用可能退出了：`open ~/Library/Input\ Methods/Type4uIM.app`。若进程在但图标被其他菜单栏项目挤进左侧 « 隐藏区，可 ⌘-拖动图标调整顺序，或用上面的 `open` 命令直接打开窗口 |
 
 高级排查：
 
 ```bash
-# 系统是否能连上输入法（应输出 kr=0 Success 的端点）
-launchctl print gui/$(id -u) | grep type4u
+# 确认进程与连接名
+pgrep -fl Type4uIM
 
-# 前台运行输入法看实时日志（每次按键都有 handle() 记录；Ctrl-C 退出后系统会自动重启它）
-killall Type4uIM; ~/Library/Input\ Methods/Type4uIM.app/Contents/MacOS/Type4uIM
+# 实时日志（每次按键都有 handle() 记录）
+log stream --predicate 'process == "Type4uIM"' --level debug
+
+# 前台运行（Ctrl-C 退出后，切换输入法时系统会重新启动它）
+killall Type4uIM
+~/Library/Input\ Methods/Type4uIM.app/Contents/MacOS/Type4uIM
+
+# 确认不再有旧版 HTTP 引擎监听
+lsof -i :18765
 ```
 
-## 四、开机自动启动引擎（可选）
-
-把 `Type4u.app` 拷到 `/Applications`，然后 **系统设置 → 通用 → 登录项与扩展 → 打开时启动**，点 “+” 添加 Type4u。此后每次登录引擎自动就绪。
+---
 
 ## 五、卸载
 
 ```bash
-# 移除输入法（先在系统设置的输入法列表里删掉 Type4u）
+# 1. 先在 系统设置 → 键盘 → 输入法 中移除 Type4u
 killall Type4uIM 2>/dev/null
+
+# 2. 删除应用
 rm -rf ~/Library/Input\ Methods/Type4uIM.app
 
-# 移除引擎
-killall type4u 2>/dev/null
-rm -rf /Applications/Type4u.app ~/Applications/Type4u.app
-
-# 删除本地词库与配置（可选，含终身记忆数据库）
+# 3. 可选：删除本地词库、历史与 LLM 配置
 rm -rf ~/Library/Application\ Support/com.type4u.inputmethod
 ```
+
+旧版 Tauri 引擎（`/Applications/Type4u.app`）已不再使用，可手动删除。

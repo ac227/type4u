@@ -1,229 +1,161 @@
-# Type4u — 带终身记忆的智能输入法
+# Type4u — 带终身记忆的原生 macOS 输入法
 
-跨平台桌面输入法：本地终身记忆 + 拼音引擎 + Trie/频率规则补全 + 可选 LLM 增强。
+一个**纯原生、单进程**的 macOS 输入法：InputMethodKit 输入法、补全引擎、菜单栏入口和设置窗口全部在同一个 `Type4uIM.app` 里。
+
+没有 WebView，没有本地 HTTP 服务，没有 Rust/Node 工具链，也没有第二个常驻进程。
 
 ## 架构
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│  macOS 系统                                                      │
-│                                                                 │
-│  ┌──────────────────────┐    HTTP (127.0.0.1:18765)            │
-│  │  Type4uIM.app (Swift)│◄──────────────────────────┐         │
-│  │  IMK 输入法           │                           │         │
-│  │  - 按键处理           │   GET /candidates          │         │
-│  │  - 候选窗管理         │   POST /record             │         │
-│  │  - 文本提交           │                            │         │
-│  └──────┬───────────────┘                            │         │
-│         │ 使用系统 IMK 协议                           │         │
-│  ┌──────▼───────────────┐                            │         │
-│  │  任意 macOS 应用     │                            │         │
-│  └──────────────────────┘                            │         │
-│                                                                 │
-│  ┌──────────────────────────────────────────────────┐         │
-│  │  Type4u.app (Tauri 2 + Rust)                     │         │
-│  │                                                   │         │
-│  │  ┌─────────────────┐   ┌─────────────────────────┐│         │
-│  │  │  Svelte 5 界面   │   │  Rust 后端               ││         │
-│  │  │  (WebView)       │   │                         ││         │
-│  │  │  - 编辑器        │   │  ┌───────────────────┐  ││         │
-│  │  │  - 候选窗        │◄──┼──┤ Tauri IPC 命令     │  ││         │
-│  │  │  - 记忆面板      │   │  └───────┬───────────┘  ││         │
-│  │  │  - LLM 配置      │   │          │              ││         │
-│  │  └─────────────────┘   │  ┌───────▼───────────┐  ││         │
-│  │                        │  │ 补全引擎              ││─────►
-│  │                        │  │ ├─ Trie 前缀匹配    ││  HTTP
-│  │                        │  │ ├─ 频率表+模糊匹配  ││  Server
-│  │                        │  │ ├─ 拼音引擎         ││  (:18765)
-│  │                        │  │ ├─ LLM 重排(可选)   ││         │
-│  │                        │  │ └─ 候选评分排序     ││         │
-│  │                        │  └───────────────────┘  ││         │
-│  │                        │                         ││         │
-│  │                        │  ┌───────────────────┐  ││         │
-│  │                        │  │ 终身记忆 (SQLite)  │  ││         │
-│  │                        │  │ ├─ 词条表          │  ││         │
-│  │                        │  │ ├─ 输入历史        │  ││         │
-│  │                        │  │ └─ 候选反馈        │  ││         │
-│  │                        │  └───────────────────┘  ││         │
-│  │                        └─────────────────────────┘│         │
-│  └──────────────────────────────────────────────────┘         │
-└─────────────────────────────────────────────────────────────────┘
+~/Library/Input Methods/Type4uIM.app      ← 唯一安装物（显示名 Type4u）
+├── IMKServer + InputController           按键、候选窗、上屏
+├── Type4uCore (Swift Package)            Trie / 频率 / 拼音 / 候选管线 / SQLite / LLM
+├── 菜单栏 NSStatusItem                   打开 Type4u、试用、设置、登录启动、退出
+└── SwiftUI + AppKit 主窗口               记忆 / 短语 / AI 配置 / 试用 / 关于
 ```
+
+- Bundle ID、`InputMethodConnectionName`、`TISInputSourceID` 保持不变（`com.type4u.inputmethod.IMK`），已添加过输入法的用户无需重新添加。
+- 数据库路径不变：`~/Library/Application Support/com.type4u.inputmethod/type4u.db`，旧词库、历史和 LLM 配置直接可用。
+- `LSUIElement = true`：无 Dock 图标，菜单栏是第一入口；窗口打开时正常激活。
 
 ## 核心特性
 
 ### 拼音引擎
-- 完整拼音→汉字转换：高频常用字优先 + 全 CJK 基本区兜底（2 万+ 字全覆盖，任何字都能打出）
-- 多音节拼音**回溯切分**：`nihao` → `ni`+`hao`；`jianguo` → `jian`+`guo`（贪心失败自动回溯）
-- 严格切分校验：`hello`、`function` 等英文单词不会被误当拼音组出汉字
+- 完整拼音→汉字转换：高频常用字优先 + 全 CJK 基本区兜底（2 万+ 字）
+- 多音节拼音**回溯切分**：`nihao` → `ni`+`hao`；`jianguo` → `jian`+`guo`
+- 严格切分校验：`hello`、`function` 等英文单词不会被误当成拼音组出汉字
 - 拼音首字母匹配：`nh` → 你好
-- **拼音记忆库搜索**：输入拼音即使词不在预置词库里，也能从记忆库匹配到真实词组
-- 选中候选词后**保留未消耗的拼音**，可连续输入（词组优先、单字只消耗首音节）
+- **拼音记忆库搜索**：即使词不在预置词库里，也能从记忆库匹配到真实词组
+- 选中候选后**保留未消耗的拼音**，可连续输入（词组优先、单字只消耗首音节）
 
 ### 智能补全
 - **Trie 前缀匹配**：亚毫秒级规则补全
-- **Levenshtein 模糊匹配**：自动纠正拼写错误（距离预算随查询长度缩放，不误伤短查询）
+- **Levenshtein 模糊匹配**：距离预算随查询长度缩放，不误伤短查询
 - **频率排序**：高频词优先展示
 - 多语言支持：中文、英文、代码混合识别
 
 ### 终身记忆
-- SQLite 本地存储，WAL 模式高性能读写
-- 自动记录每个词的输入频率和使用反馈
-- 候选词被接受后自动更新频率和补全权重（内存引擎即时同步，无需重启）
-- **候选反馈参与重排**：同一查询下被接受过的词获得加权
-- 支持导入导出词库（导出的 JSON 可直接再导入）
+- SQLite 本地存储，WAL 模式
+- 自动记录词频、输入历史与候选反馈
+- 候选被接受后即时更新内存引擎，无需重启
+- 导入导出词库（导出的 JSON 可直接再导入）
 
 ### 可选 LLM 增强
-- 接入 OpenAI 兼容 API 进行候选词重排（OpenAI / Claude 网关 / Ollama / vLLM…）
-- 完全可选，配置 API Key 后才启用；**运行时热切换**，保存即生效
-- 配置持久化到本地 SQLite，重启自动恢复；「测试连接」发起真实探测请求
-- 重排在锁外执行、带超时上限，LLM 慢或挂掉不影响正常出词
+- 接入 OpenAI 兼容接口（OpenAI / Claude 网关 / 硅基流动 / Ollama / vLLM…）
+- 完全可选，配置 API Key 后才启用；保存即热切换
+- 配置持久化到本地 SQLite；「测试连接」发起真实探测请求
+- 重排异步执行、带超时，LLM 慢或挂掉不影响正常出词
 
-### macOS 系统级输入法
-- 基于 IMK（Input Method Kit）实现
-- 可在任意 macOS 应用中激活使用
-- 候选窗口支持键盘数字键选择
-- Swift 层通过 HTTP 与 Rust 引擎通信
+### 原生界面
+- 菜单栏常驻：打开记忆面板、试用编辑器、设置、登录启动开关、退出
+- 记忆面板：统计卡、Top 10 高频（可遗忘）、最近 30 次输入、植入演示词库
+- 短语管理：语言标签、添加、搜索、删除
+- AI 配置：地址、Key、模型、超时、测试连接、保存即生效
+- 试用编辑器：与应用内候选、上屏、记忆更新使用同一套代码路径
+- 导入 / 导出：`.txt`（空白分隔）、`.csv`、`.json`（字符串数组、`{words:[…]}` 或本应用导出的 Entry 数组）
 
 ## 技术栈
 
 | 层 | 技术 |
 |----|------|
-| 桌面框架 | Tauri 2 |
-| 后端 | Rust (tokio, rusqlite, reqwest, tiny_http) |
-| 前端 | Svelte 5 + TypeScript + Vite |
-| 数据库 | SQLite (rusqlite bundled) |
-| 拼音 | pinyin crate + 自建音节索引 |
-| 输入法 | Swift + IMKSwift (macOS) |
-| 通信 | Tauri IPC (设置界面) + HTTP (输入法) |
+| 输入法 | Swift + InputMethodKit（IMKSwift） |
+| 引擎 | Swift：Trie、频率表、拼音索引、候选管线 |
+| 存储 | SQLite（系统 `SQLite3` C API） |
+| 界面 | SwiftUI + AppKit（NSStatusItem / NSTextView） |
+| 并发 | `actor EngineService` + `@MainActor` UI |
+| 构建 | Swift Package Manager（无需 Xcode） |
 
-## 快速开始
+## 构建与安装
 
-### 开发模式（设置界面）
-
-```bash
-# 安装依赖
-pnpm install
-
-# 启动开发服务器 + Tauri 窗口
-pnpm tauri dev
-```
-
-### 构建 macOS 完整包（含系统输入法）
+要求：macOS 13+、Command Line Tools（`xcode-select --install`）。不需要完整 Xcode。
+首次构建会从 GitHub 拉取 IMKSwift 依赖。
 
 ```bash
-# 一键构建：Swift IMK → Tauri → 注入 IMK 到 Bundle
-./build-mac.sh release
+./build-mac.sh release     # SwiftPM 构建 + 组装 out/Type4uIM.app + ad-hoc 签名
+./install-mac.sh           # 安装到 ~/Library/Input Methods/ 并启动
 ```
 
-构建产物在 `out/Type4u.app`。
-
-### 安装系统输入法
+手动安装：
 
 ```bash
-# 一键安装（自动构建 + 拷贝到 ~/Library/Input Methods + 刷新注册）
-./install-mac.sh
+cp -R out/Type4uIM.app ~/Library/Input\ Methods/
+open ~/Library/Input\ Methods/Type4uIM.app
 ```
 
-或手动安装：
+然后在 **系统设置 → 键盘 → 文字输入 → 输入法 → 编辑… → “+” → 简体中文** 中添加 **Type4u**。
+如果列表里没有，注销并重新登录后再试。
+
+📖 完整按键说明、菜单栏功能与故障排查见 [docs/macos-usage.md](docs/macos-usage.md)。
+
+## 开发
 
 ```bash
-cp -R out/Type4u.app/Contents/Resources/Type4uIM.app ~/Library/Input\ Methods/
-killall SystemUIServer   # 找不到输入法时注销重登
+# 构建 app
+swift build --package-path mac/Type4uIM
+
+# 引擎 / 记忆层测试（自定义可执行测试，无需 XCTest）
+swift run --package-path mac/Type4uCore Type4uCoreTests
+
+# 直接打开某个面板（开发调试）
+out/Type4uIM.app/Contents/MacOS/Type4uIM --section=trial
 ```
 
-然后在 **系统设置 → 键盘 → 文字输入 → 输入法 → 编辑… → “+” → 简体中文** 中添加 **Type4u**，
-并启动补全引擎 `open out/Type4u.app`（输入法的候选词由它提供，需保持运行）。
-
-📖 **完整的安装、按键说明与故障排查见 [docs/macos-usage.md](docs/macos-usage.md)。**
+> 当前机器只有 Command Line Tools，没有 Xcode，因此：
+> - 测试使用自定义的可执行测试 harness，而不是 XCTest / Swift Testing；
+> - 界面有意不使用 `@State`（它的宏插件只随 Xcode 提供），视图内状态放在小型 `ObservableObject` 中。
+> 用完整 Xcode 构建时这些限制都不影响功能。
 
 ## 目录结构
 
 ```
 Type4u/
-├── src/                          # Svelte 5 前端
-│   ├── main.ts                   # 入口
-│   ├── App.svelte                # 根组件（编辑器 + 候选窗 + 记忆面板）
-│   ├── app.css                   # 全局样式
-│   ├── app.d.ts                  # TypeScript 声明
-│   └── lib/
-│       ├── api.ts                # Tauri IPC 封装
-│       ├── stores.ts             # Svelte 响应式状态
-│       ├── types.ts              # 共享类型定义
-│       ├── CandidateOverlay.svelte  # 候选词浮层
-│       ├── MemoryPanel.svelte    # 右侧记忆面板
-│       ├── LlmConfigPanel.svelte # LLM API 配置
-│       └── PhraseManager.svelte  # 自定义词组管理
-│
-├── src-tauri/                    # Rust 后端
-│   ├── src/
-│   │   ├── main.rs               # 二进制入口
-│   │   ├── lib.rs                # 应用启动：SQLite/Trie/HTTP 服务初始化
-│   │   ├── candidates.rs         # 共享候选生成管线（IPC 与 HTTP 共用）+ LLM 重排
-│   │   ├── engine/
-│   │   │   ├── mod.rs            # 补全引擎：语言检测、查询提取、LLM 热切换
-│   │   │   ├── trie.rs           # 前缀 Trie（支持删除）
-│   │   │   ├── frequency.rs      # 频率表 + Levenshtein 模糊匹配
-│   │   │   └── llm.rs            # OpenAI 兼容 LLM 重排
-│   │   ├── memory/
-│   │   │   ├── mod.rs            # 重导出
-│   │   │   ├── db.rs             # SQLite 记忆服务 + 配置 KV
-│   │   │   └── schema.sql        # 数据库建表语句
-│   │   ├── pinyin.rs             # 拼音→中文评分（tokenize + score）
-│   │   ├── pinyin_engine.rs      # 拼音引擎（高频字索引 + 回溯音节切分 + 全 CJK 兜底）
-│   │   ├── http_server.rs        # HTTP API 服务（供 IMK 层调用）
-│   │   └── ipc/
-│   │       ├── mod.rs
-│   │       └── commands.rs       # Tauri IPC 命令处理
-│   ├── examples/
-│   │   └── http_smoke.rs         # 无 GUI 冒烟：内存库 + 真实 HTTP 服务
-│   ├── Cargo.toml
-│   └── tauri.conf.json
-│
-├── mac/Type4uIM/                 # macOS 系统输入法（Swift + IMKSwift）
-│   └── Sources/
-│       ├── main.swift            # IMKServer 入口
-│       ├── InputController.swift # IMK 输入控制器
-│       ├── Candidate.swift       # 候选词模型
-│       └── HttpClient.swift      # HTTP 客户端（→ Rust 引擎）
-│
-├── docs/
-│   └── macos-usage.md            # macOS 安装、按键说明与故障排查
-├── build-mac.sh                  # macOS 完整构建脚本
-├── install-mac.sh                # 一键安装输入法到当前用户
-├── package.json
-├── tsconfig.json
-├── svelte.config.js
-└── vite.config.ts
+├── mac/
+│   ├── Type4uCore/                 # 纯 Swift Package，可独立测试
+│   │   ├── Sources/Type4uCore/
+│   │   │   ├── Models.swift
+│   │   │   ├── EngineService.swift     # actor 门面
+│   │   │   ├── Engine/                 # Trie / 频率 / 拼音 / 候选管线 / LLM
+│   │   │   ├── Memory/MemoryStore.swift
+│   │   │   └── Resources/              # pinyin-index.json / schema.sql
+│   │   └── Tests/Type4uCoreTests/
+│   └── Type4uIM/
+│       ├── Package.swift
+│       ├── Sources/
+│       │   ├── main.swift              # 引擎 → IMKServer → NSApplication
+│       │   ├── App/                    # AppDelegate / AppModel / 主窗口
+│       │   ├── IMK/                    # InputController / 候选展示
+│       │   └── UI/                     # SwiftUI 面板 + 试用编辑器 + 导入导出
+│       └── Resources/                  # Info.plist / AppIcon / 本地化
+├── docs/macos-usage.md
+├── build-mac.sh
+└── install-mac.sh
 ```
 
 ## 候选词评分机制
 
-候选词按以下优先级排序（分数越高越靠前）：
-
 | 来源 | 分数范围 | 说明 |
 |------|---------|------|
-| 记忆库拼音匹配 | 0.85–1.0 | 真实词组，拼音完全匹配（可升级已有候选的分数） |
-| LLM 重排 | ≤0.95 | 可选；按 LLM 给出的顺序加权/追加 |
-| Trie 规则匹配 | 0.50–0.80 | 前缀匹配 + 频率加权（封顶 0.80） |
+| 记忆库拼音匹配 | 0.85–1.0 | 真实词组，拼音完全匹配（可升级已有候选） |
+| LLM 重排 | ≤0.95 | 可选；按 LLM 顺序加权/追加 |
 | 拼音引擎词组 | 0.85 | 音节切分自动组合的词组 |
-| 长期记忆匹配 | 0.70–0.80 | 记忆库前缀匹配（封顶 0.80） |
+| Trie 规则匹配 | 0.50–0.80 | 前缀匹配 + 频率加权 |
+| 长期记忆匹配 | 0.70–0.80 | 记忆库前缀匹配 |
 | 拼音引擎单字 | 0.75 | 单音节拼音对应的字 |
-| Levenshtein 模糊 | 0.30× | 拼写纠错兜底（距离随查询长度缩放） |
+| Levenshtein 模糊 | 0.30× | 拼写纠错兜底 |
 
-在此基础上，同一查询下的**历史反馈**会微调分数：被接受过的候选 +0.1 以内的加权。
+同一查询下的**历史反馈**会微调分数：被接受过的候选获得 +0.1 以内的加权。
 
 ## 路线图
 
-- ✅ MVP Demo（Tauri Webview 候选窗）
-- ✅ 终身记忆（SQLite 存储 + 频率学习 + 反馈重排）
-- ✅ 拼音引擎（高频字索引 + 回溯音节切分 + 全 CJK 兜底 + 记忆库搜索）
-- ✅ macOS IMK 输入法（系统级输入）
-- ✅ LLM 热切换（运行时更换 API 配置，持久化 + 真实连接测试）
-- 🔲 Windows TSF / Linux IBus 支持
+- ✅ 终身记忆（SQLite + 频率学习 + 反馈重排）
+- ✅ 拼音引擎（回溯切分 + 全 CJK 兜底 + 记忆库搜索）
+- ✅ 原生 macOS 单进程输入法（IMK + SwiftUI）
+- ✅ LLM 热切换与真实连接测试
+- 🔲 Windows TSF / Linux IBus
 - 🔲 上下文感知补全
 - 🔲 本地 LLM 推理
 
 ## 隐私
 
-所有输入历史、词库、LLM 配置全部存储在本机 SQLite 数据库中，**永不外传**。LLM 增强为可选项，需要用户在设置中主动配置 API Key 才会启用。
+所有输入历史、词库、LLM 配置全部存储在本机 SQLite 数据库中，永不外传。
+LLM 增强为可选项，只有用户主动配置 API Key 后才会向配置的接口发起请求。
