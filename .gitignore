@@ -1,12 +1,8 @@
-node_modules
-dist
-out/
-target/
 .DS_Store
-src-tauri/target
-Type4u.app/
-src-tauri/Type4uIM.app/
-src-tauri/gen/
+out/
+.build/
+.swiftpm/
+DerivedData/
 *.log
 .env
 .env.local
